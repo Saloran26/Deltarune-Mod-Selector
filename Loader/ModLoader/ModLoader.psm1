@@ -190,14 +190,20 @@ function Get-InstalledMods {
             if ($r -eq 'mod.json' -or $r -like '*.md' -or ($r -like '*.txt' -and $r -notmatch '(?i)lang')) { continue }
             $rel += $r
         }
-        $chapter = 0
+        $chapters = @()
         foreach ($r in $rel) {
-            if ($r -match '(?i)(^|[\\/])chapter([0-9]+)_windows[\\/]') { $chapter = [int]$Matches[2]; break }
+            if ($r -match '(?i)(^|[\\/])chapter([0-9]+)_windows[\\/]') {
+                $chNum = [int]$Matches[2]
+                if ($chapters -notcontains $chNum) { $chapters += $chNum }
+            }
         }
+        $chapters = @($chapters | Sort-Object)
+        $chapter = if ($chapters.Count -gt 0) { $chapters[0] } else { 0 }
         $meta = Get-ModMetadata $dir.FullName
         $result += [pscustomobject]@{
             Name     = $dir.Name
             Chapter  = $chapter
+            Chapters = $chapters
             Path     = $dir.FullName
             Files    = $rel
             Metadata = $meta
@@ -208,8 +214,16 @@ function Get-InstalledMods {
 
 function Write-ModList {
     param([Parameter(Mandatory)]$cfg, [Parameter(Mandatory)][AllowEmptyCollection()][array]$mods)
-    $lines = $mods | Where-Object { $_.Chapter -gt 0 } |
-        Sort-Object Chapter, Name | ForEach-Object { "$($_.Chapter)|$($_.Name)" }
+    $entries = @()
+    foreach ($m in $mods) {
+        $chs = if ($m.Chapters -and $m.Chapters.Count -gt 0) { $m.Chapters } elseif ($m.Chapter -gt 0) { @($m.Chapter) } else { @() }
+        foreach ($ch in $chs) {
+            if ($ch -gt 0) {
+                $entries += [pscustomobject]@{ Chapter = $ch; Name = $m.Name }
+            }
+        }
+    }
+    $lines = $entries | Sort-Object Chapter, Name | ForEach-Object { "$($_.Chapter)|$($_.Name)" }
     $path = Join-Path $cfg.SignalDir "modlist.txt"
     $utf8 = New-Object System.Text.UTF8Encoding($false)
     [System.IO.File]::WriteAllText($path, (($lines -join "`n") + "`n"), $utf8)
@@ -935,15 +949,18 @@ function Write-MpCompatList {
     if (Test-Path $cfg.MpCacheDir) {
         $mods = @(Get-InstalledMods $cfg)
         foreach ($m in $mods) {
-            if ($m.Chapter -lt 1 -or $m.Chapter -gt 5) { continue }
+            $chs = if ($m.Chapters -and $m.Chapters.Count -gt 0) { $m.Chapters } elseif ($m.Chapter -gt 0) { @($m.Chapter) } else { @() }
             $modKey = $m.Name -replace '[^a-zA-Z0-9_-]', '_'
-            $status = "unknown"
-            $dirs = @(Get-ChildItem -LiteralPath $cfg.MpCacheDir -Directory -Filter "${modKey}*_ch$($m.Chapter)" -ErrorAction SilentlyContinue)
-            foreach ($d in $dirs) {
-                if (Test-Path (Join-Path $d.FullName "data.win")) { $status = "ok"; break }
-                if (Test-Path (Join-Path $d.FullName "incompatible.txt")) { $status = "no" }
+            foreach ($ch in $chs) {
+                if ($ch -lt 1 -or $ch -gt 5) { continue }
+                $status = "unknown"
+                $dirs = @(Get-ChildItem -LiteralPath $cfg.MpCacheDir -Directory -Filter "${modKey}*_ch${ch}" -ErrorAction SilentlyContinue)
+                foreach ($d in $dirs) {
+                    if (Test-Path (Join-Path $d.FullName "data.win")) { $status = "ok"; break }
+                    if (Test-Path (Join-Path $d.FullName "incompatible.txt")) { $status = "no" }
+                }
+                $lines += "$ch|$($m.Name)|$status"
             }
-            $lines += "$($m.Chapter)|$($m.Name)|$status"
         }
     }
     $utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -958,7 +975,7 @@ function Test-MpModCompatibility {
     )
     if ($Chapter -lt 1 -or $Chapter -gt 5) { return $false }
     if ($ModName -eq 'Vanilla' -or $ModName -eq 'vanilla') { return $true }
-    $mod = @(Get-InstalledMods $cfg) | Where-Object { $_.Name -eq $ModName -and $_.Chapter -eq $Chapter } | Select-Object -First 1
+    $mod = @(Get-InstalledMods $cfg) | Where-Object { $_.Name -eq $ModName -and (($_.Chapters -contains $Chapter) -or ($_.Chapter -eq $Chapter)) } | Select-Object -First 1
     if (-not $mod) { return $false }
     $chFolder = "chapter${Chapter}_windows"
     $srcWin = Join-Path (Join-Path $mod.Path $chFolder) "data.win"
@@ -1116,7 +1133,7 @@ function _Apply-BaseChapterVariant {
 
     # 1) If a custom mod is selected (not 'vanilla')
     if ($ModName -ne 'vanilla') {
-        $mod = @(Get-InstalledMods $cfg) | Where-Object { $_.Name -eq $ModName -and $_.Chapter -eq $Chapter } | Select-Object -First 1
+        $mod = @(Get-InstalledMods $cfg) | Where-Object { $_.Name -eq $ModName -and (($_.Chapters -contains $Chapter) -or ($_.Chapter -eq $Chapter)) } | Select-Object -First 1
         if ($mod) {
             Apply-Mod $cfg $mod
             $modKey = $mod.Name -replace '[^a-zA-Z0-9_-]', '_'

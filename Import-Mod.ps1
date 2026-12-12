@@ -91,8 +91,11 @@ function Detect-XDeltaChapter {
         return $DefaultChapter
     }
     
-    # 1. Aus dem Dateinamen des xdelta-Patches
-    if ($XDeltaFile.Name -match '(?i)(?:ch|kapitel|chapter)\s*([1-5])') {
+    # 1. Aus dem Dateinamen oder direkten Ordnernamen des xdelta-Patches
+    if ($XDeltaFile.Name -match '(?i)(?:ch|kapitel|chapter)[_\s]*([1-5])') {
+        return [int]$Matches[1]
+    }
+    if ($XDeltaFile.Directory.Name -match '(?i)(?:ch|kapitel|chapter)[_\s]*([1-5])') {
         return [int]$Matches[1]
     }
     
@@ -384,9 +387,10 @@ function Execute-Import {
 
             New-Item -ItemType Directory -Path $finalModDir -Force | Out-Null
             $patchedAny = $false
+            $patchedChapters = @()
 
             foreach ($xf in $layout.XDeltaFiles) {
-                $detCh = Detect-XDeltaChapter -XDeltaFile $xf -SearchDir $extDir -ModName $NameOverride -DefaultChapter $installedCh
+                $detCh = Detect-XDeltaChapter -XDeltaFile $xf -SearchDir $extDir -ModName $NameOverride -DefaultChapter $TargetChapter
                 if ($detCh -le 0 -and -not $Silent) {
                     Write-Host "`nxdelta-Patch gefunden: $($xf.Name)" -ForegroundColor Yellow
                     $chIn = Read-Host "Fuer welches Kapitel (1-5) ist dieser Patch?"
@@ -398,6 +402,7 @@ function Execute-Import {
                 }
 
                 $installedCh = $detCh
+                if ($patchedChapters -notcontains $detCh) { $patchedChapters += $detCh }
                 $vanillaWin = Join-Path (Join-Path $cfg.VanillaDir "chapter${detCh}_windows") "data.win"
                 if (-not (Test-Path $vanillaWin)) {
                     $vanillaWin = Join-Path (Join-Path $cfg.GameDir "chapter${detCh}_windows") "data.win"
@@ -463,11 +468,15 @@ function Execute-Import {
             $langFiles = Get-ChildItem -Path $extDir -Recurse -File | 
                 Where-Object { $_.Name -match '(?i)^lang_.*\.json$' }
             if ($langFiles.Count -gt 0) {
-                $langDir = Join-Path (Join-Path $finalModDir "chapter${installedCh}_windows") "lang"
-                if (-not (Test-Path $langDir)) { New-Item -ItemType Directory -Path $langDir -Force | Out-Null }
                 foreach ($lf in $langFiles) {
+                    $lCh = $installedCh
+                    if ($lf.FullName -match '(?i)(?:chapter|kapitel|ch)[_\s]*([1-5])(?:_windows)?[\\/]') {
+                        $lCh = [int]$Matches[1]
+                    }
+                    $langDir = Join-Path (Join-Path $finalModDir "chapter${lCh}_windows") "lang"
+                    if (-not (Test-Path $langDir)) { New-Item -ItemType Directory -Path $langDir -Force | Out-Null }
                     Copy-Item -LiteralPath $lf.FullName -Destination (Join-Path $langDir $lf.Name) -Force
-                    Write-Host "  + Sprache: lang\$($lf.Name)" -ForegroundColor DarkGray
+                    Write-Host "  + Sprache (Ch $lCh): lang\$($lf.Name)" -ForegroundColor DarkGray
                 }
             }
 
