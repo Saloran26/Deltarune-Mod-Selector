@@ -62,9 +62,17 @@ function Extract-ArchiveFile {
     
     if ($ext -eq '.zip') {
         try {
-            Expand-Archive -LiteralPath $ArchiveFile -DestinationPath $DestDir -Force -ErrorAction Stop
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($ArchiveFile, $DestDir)
             return $true
-        } catch {}
+        } catch {
+            try {
+                $oldPref = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
+                Expand-Archive -LiteralPath $ArchiveFile -DestinationPath $DestDir -Force -ErrorAction Stop
+                $ProgressPreference = $oldPref
+                return $true
+            } catch {}
+        }
     }
     
     if (Test-Path $sevenZip) {

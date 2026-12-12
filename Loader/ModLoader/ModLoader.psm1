@@ -1946,14 +1946,18 @@ function Invoke-GbDownloadCommand {
         Set-LoaderProgress $cfg -Percent 10 -Step "Lade Mod herunter..." -Detail "$($bestFile.FileName) ($totalMbStr)"
 
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        [Net.ServicePointManager]::DefaultConnectionLimit = 16
+        [Net.ServicePointManager]::Expect100Continue = $false
         $req = [System.Net.HttpWebRequest]::Create($bestFile.DownloadUrl)
+        $req.Proxy = $null
         $req.UserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) DeltaruneModSelector/1.5.1'
         $req.Timeout = 30000
+        $req.ReadWriteTimeout = 120000
         $resp = $req.GetResponse()
         if ($totalBytes -le 0 -and $resp.ContentLength -gt 0) { $totalBytes = $resp.ContentLength }
         $inStream = $resp.GetResponseStream()
         $outStream = [System.IO.File]::Create($dlPath)
-        $buf = New-Object byte[] 65536
+        $buf = New-Object byte[] 262144
         [int64]$readTotal = 0
         $lastReport = [DateTime]::UtcNow
         try {
