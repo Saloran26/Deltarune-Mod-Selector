@@ -334,9 +334,17 @@ mm_poll_progress = function()
             var _pl = file_text_read_string(_pf);
             file_text_close(_pf);
             var _pp = string_split(_pl, ""|"");
-            if (array_length(_pp) >= 1) mm_prog_pct = clamp(real(_pp[0]), 0, 100);
-            if (array_length(_pp) >= 2) mm_prog_step = _pp[1];
-            if (array_length(_pp) >= 3) mm_prog_detail = _pp[2];
+            var _np = (array_length(_pp) >= 1) ? clamp(real(_pp[0]), 0, 100) : mm_prog_pct;
+            var _ns = (array_length(_pp) >= 2) ? _pp[1] : mm_prog_step;
+            var _nd = (array_length(_pp) >= 3) ? _pp[2] : mm_prog_detail;
+            if (_np != mm_prog_pct || _ns != mm_prog_step || _nd != mm_prog_detail)
+            {
+                mm_prog_pct = _np;
+                mm_prog_step = _ns;
+                mm_prog_detail = _nd;
+                mm_gb_timer = 0;
+                mm_tools_timer = 0;
+            }
         }
     }
 };
@@ -1211,7 +1219,7 @@ else if (mm_state == ""modtools_wait"")
         audio_play_sound(snd_select, 50, 0);
         mm_state = ""modtools_result"";
     }
-    else if (mm_tools_timer > 600)
+    else if (mm_tools_timer > 3600)
     {
         if (file_exists(""mod_tools_cmd.txt""))
             file_delete(""mod_tools_cmd.txt"");
@@ -1360,7 +1368,7 @@ else if (mm_state == ""gb_wait"")
             mm_state = ""gb_dl_result"";
         }
     }
-    else if (mm_gb_timer > 1800)
+    else if (mm_gb_timer > 3600)
     {
         if (file_exists(""gb_cmd.txt"")) file_delete(""gb_cmd.txt"");
         mm_gb_dl_ok = false;
