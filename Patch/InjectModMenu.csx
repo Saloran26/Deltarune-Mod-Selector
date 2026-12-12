@@ -2017,7 +2017,7 @@ var mm_draw_progress = function(_px, _py, _fallback, _timer)
     }
 
     draw_set_color(mm_show_details ? c_lime : c_silver);
-    draw_text_transformed(_px, _gh * 0.815, (_is_de2 ? ""[Y / D] Live-Details: "" : ""[Y / D] Live Details: "") + (mm_show_details ? (_is_de2 ? ""[AN]"" : ""[ON]"") : (_is_de2 ? ""[AUS]"" : ""[OFF]"")), 0.75, 0.75, 0);
+    draw_text_transformed(_px, display_get_gui_height() * 0.815, (_is_de2 ? ""[Y / D] Live-Details: "" : ""[Y / D] Live Details: "") + (mm_show_details ? (_is_de2 ? ""[AN]"" : ""[ON]"") : (_is_de2 ? ""[AUS]"" : ""[OFF]"")), 0.75, 0.75, 0);
     draw_set_color(c_white);
 };
 
