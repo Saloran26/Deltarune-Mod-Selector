@@ -310,6 +310,45 @@ mm_tools_result3 = """";
 mm_tools_timer = 0;
 mm_tools_return = ""settings_mods"";
 
+mm_show_details = false;
+if (file_exists(""progress_details.txt""))
+{
+    var _pdf = file_text_open_read(""progress_details.txt"");
+    var _pdv = file_text_read_string(_pdf);
+    file_text_close(_pdf);
+    mm_show_details = (string_pos(""1"", _pdv) > 0);
+}
+mm_prog_pct = 0;
+mm_prog_step = """";
+mm_prog_detail = """";
+mm_prog_tick = 0;
+mm_poll_progress = function()
+{
+    mm_prog_tick += 1;
+    if ((mm_prog_tick mod 5) != 0) exit;
+    if (file_exists(""progress.txt""))
+    {
+        var _pf = file_text_open_read(""progress.txt"");
+        if (_pf >= 0)
+        {
+            var _pl = file_text_read_string(_pf);
+            file_text_close(_pf);
+            var _pp = string_split(_pl, ""|"");
+            if (array_length(_pp) >= 1) mm_prog_pct = clamp(real(_pp[0]), 0, 100);
+            if (array_length(_pp) >= 2) mm_prog_step = _pp[1];
+            if (array_length(_pp) >= 3) mm_prog_detail = _pp[2];
+        }
+    }
+};
+mm_toggle_details = function()
+{
+    mm_show_details = !mm_show_details;
+    audio_play_sound(snd_select, 50, 0);
+    var _pdfw = file_text_open_write(""progress_details.txt"");
+    file_text_write_string(_pdfw, mm_show_details ? ""1"" : ""0"");
+    file_text_close(_pdfw);
+};
+
 mm_mp_enabled = false;
 if (file_exists(""multiplayer.txt""))
 {
@@ -971,7 +1010,7 @@ else if (mm_state == ""settings_lang"")
 }
 else if (mm_state == ""settings_mods"")
 {
-    var _count = 6;
+    var _count = 7;
     if (up_p())
     {
         mm_sub_idx = ((mm_sub_idx - 1) + _count) mod _count;
@@ -1070,6 +1109,10 @@ else if (mm_state == ""settings_mods"")
         }
         else if (mm_sub_idx == 5)
         {
+            mm_toggle_details();
+        }
+        else if (mm_sub_idx == 6)
+        {
             audio_play_sound(snd_swing, 50, 0);
             mm_state = ""settings"";
         }
@@ -1083,6 +1126,12 @@ else if (mm_state == ""settings_mods"")
 else if (mm_state == ""modtools_wait"")
 {
     mm_tools_timer += 1;
+    mm_poll_progress();
+    var _tog_d = keyboard_check_pressed(ord(""D""));
+    if (!_tog_d && instance_exists(obj_gamecontroller)) {
+        if (gamepad_button_check_pressed(obj_gamecontroller.gamepad_id, gp_face4)) _tog_d = true;
+    }
+    if (_tog_d) mm_toggle_details();
     if (file_exists(""mod_tools_ready.txt""))
     {
         if (file_exists(""mod_tools_result.txt""))
@@ -1097,6 +1146,9 @@ else if (mm_state == ""modtools_wait"")
         file_delete(""mod_tools_ready.txt"");
         if (file_exists(""mod_tools_cmd.txt""))
             file_delete(""mod_tools_cmd.txt"");
+        if (file_exists(""progress.txt""))
+            file_delete(""progress.txt"");
+        mm_prog_pct = 0; mm_prog_step = """"; mm_prog_detail = """";
 
         if (file_exists(""fps_mode.txt""))
         {
@@ -1163,6 +1215,9 @@ else if (mm_state == ""modtools_wait"")
     {
         if (file_exists(""mod_tools_cmd.txt""))
             file_delete(""mod_tools_cmd.txt"");
+        if (file_exists(""progress.txt""))
+            file_delete(""progress.txt"");
+        mm_prog_pct = 0; mm_prog_step = """"; mm_prog_detail = """";
         mm_tools_result1 = _is_de ? ""Hinweis: Hintergrund-Loader inaktiv."" : ""Notice: Background loader inactive."";
         mm_tools_result2 = _is_de ? ""Starte DELTARUNE ueber ModLoader oder nutze:"" : ""Launch game via ModLoader or use:"";
         mm_tools_result3 = _is_de ? ""Import-Mod.bat im Spielordner fuer Updates!"" : ""Import-Mod.bat in game folder for updates!"";
@@ -1181,6 +1236,12 @@ else if (mm_state == ""modtools_result"")
 else if (mm_state == ""gb_wait"")
 {
     mm_gb_timer += 1;
+    mm_poll_progress();
+    var _tog_dg = keyboard_check_pressed(ord(""D""));
+    if (!_tog_dg && instance_exists(obj_gamecontroller)) {
+        if (gamepad_button_check_pressed(obj_gamecontroller.gamepad_id, gp_face4)) _tog_dg = true;
+    }
+    if (_tog_dg) mm_toggle_details();
     if (file_exists(""gb_ready.txt""))
     {
         var _grf = file_text_open_read(""gb_ready.txt"");
@@ -1188,6 +1249,8 @@ else if (mm_state == ""gb_wait"")
         file_text_close(_grf);
         file_delete(""gb_ready.txt"");
         if (file_exists(""gb_cmd.txt"")) file_delete(""gb_cmd.txt"");
+        if (file_exists(""progress.txt"")) file_delete(""progress.txt"");
+        mm_prog_pct = 0; mm_prog_step = """"; mm_prog_detail = """";
 
         if (_grv == ""list"")
         {
@@ -1758,6 +1821,12 @@ else if (mm_state == ""profilewait"")
 }
 else if (mm_state == ""waiting"")
 {
+    mm_poll_progress();
+    var _tog_dw = keyboard_check_pressed(ord(""D""));
+    if (!_tog_dw && instance_exists(obj_gamecontroller)) {
+        if (gamepad_button_check_pressed(obj_gamecontroller.gamepad_id, gp_face4)) _tog_dw = true;
+    }
+    if (_tog_dw) mm_toggle_details();
     if (_cancel)
     {
         audio_play_sound(snd_swing, 50, 0);
@@ -1772,6 +1841,9 @@ else if (mm_state == ""waiting"")
     {
         if (file_exists(""mod_request.txt""))
             file_delete(""mod_request.txt"");
+        if (file_exists(""progress.txt""))
+            file_delete(""progress.txt"");
+        mm_prog_pct = 0; mm_prog_step = """"; mm_prog_detail = """";
         file_delete(""mod_ready.txt"");
 
         mm_parent.modmenu_done = true;
@@ -1911,9 +1983,47 @@ draw_triangle(_rx, _ry - _ds, _rx + _ds, _ry, _rx, _ry + _ds, false);
 draw_triangle(_rx, _ry - _ds, _rx - _ds, _ry, _rx, _ry + _ds, false);
 draw_set_color(c_white);
 
+var mm_draw_progress = function(_px, _py, _fallback, _timer)
+{
+    var _is_de2 = (mm_menu_lang == ""de"");
+    var _dots = """";
+    var _dc = (_timer div 15) mod 4;
+    for (var _di = 0; _di < _dc; _di++) _dots += ""."";
+
+    var _title = (mm_prog_step != """") ? mm_prog_step : _fallback;
+    draw_set_color(c_yellow);
+    draw_text(_px, _py - 34, _title + _dots);
+
+    // Progress bar box (360 x 18)
+    var _bw = 180;
+    var _bh = 10;
+    draw_set_color(c_dkgray);
+    draw_rectangle(_px - _bw, _py - _bh, _px + _bw, _py + _bh, false);
+    if (mm_prog_pct > 0)
+    {
+        var _fw = (_bw * 2) * (mm_prog_pct / 100.0);
+        draw_set_color((mm_prog_pct >= 100) ? c_lime : c_yellow);
+        draw_rectangle(_px - _bw + 2, _py - _bh + 2, _px - _bw + max(4, _fw - 2), _py + _bh - 2, false);
+    }
+    draw_set_color(c_white);
+    draw_rectangle(_px - _bw, _py - _bh, _px + _bw, _py + _bh, true);
+    draw_text_transformed(_px, _py - 7, string(round(mm_prog_pct)) + ""%"", 0.78, 0.78, 0);
+
+    if (mm_show_details)
+    {
+        draw_set_color(c_aqua);
+        var _det = (mm_prog_detail != """") ? mm_prog_detail : (_is_de2 ? ""Warte auf Rueckmeldung..."" : ""Waiting for response..."");
+        draw_text_transformed(_px, _py + 22, _det, 0.75, 0.75, 0);
+    }
+
+    draw_set_color(mm_show_details ? c_lime : c_silver);
+    draw_text_transformed(_px, _gh * 0.815, (_is_de2 ? ""[Y / D] Live-Details: "" : ""[Y / D] Live Details: "") + (mm_show_details ? (_is_de2 ? ""[AN]"" : ""[ON]"") : (_is_de2 ? ""[AUS]"" : ""[OFF]"")), 0.75, 0.75, 0);
+    draw_set_color(c_white);
+};
+
 if (mm_state == ""waiting"")
 {
-    draw_text(_cx, _gh * 0.45, _is_de ? ""Mod wird geladen..."" : ""Loading mod..."");
+    mm_draw_progress(_cx, _gh * 0.48, _is_de ? ""Mod wird geladen"" : ""Loading mod"", floor(current_time / 16));
 }
 else if (mm_state == ""settings"")
 {
@@ -2195,84 +2305,97 @@ else if (mm_state == ""settings_mods"")
     draw_text(_cx, _gh * 0.165, _is_de ? ""MOD-VERWALTUNG & DOWNLOADS"" : ""MODS & DOWNLOADS"");
 
     var _barw = 236;
-    var _s_y = _gh * 0.21;
-    var _s_step = 36;
+    var _s_y = _gh * 0.205;
+    var _s_step = 32;
 
     // Item 0: GameBanana Mod Browser
     var _y0 = _s_y;
     if (mm_sub_idx == 0)
     {
         draw_set_color(c_yellow);
-        draw_rectangle(_cx - _barw, _y0 - 3, _cx + _barw, _y0 + 31, true);
-        mm_draw_soul(_cx - _barw + 12, _y0 + 10);
+        draw_rectangle(_cx - _barw, _y0 - 2, _cx + _barw, _y0 + 28, true);
+        mm_draw_soul(_cx - _barw + 12, _y0 + 8);
     }
     else draw_set_color(c_white);
-    draw_text(_cx, _y0, _is_de ? ""Mods herunterladen (GameBanana)  >"" : ""Download Mods (GameBanana)  >"");
+    draw_text(_cx, _y0 - 1, _is_de ? ""Mods herunterladen (GameBanana)  >"" : ""Download Mods (GameBanana)  >"");
     draw_set_color(c_lime);
-    draw_text_transformed(_cx, _y0 + 16, _is_de ? ""Suchen, Vorschau ansehen & direkt installieren"" : ""Search, preview & install mods directly"", 0.68, 0.68, 0);
+    draw_text_transformed(_cx, _y0 + 14, _is_de ? ""Suchen, Vorschau ansehen & direkt installieren"" : ""Search, preview & install mods directly"", 0.64, 0.64, 0);
 
     // Item 1: Mod-Updates pruefen
     var _y1 = _s_y + _s_step;
     if (mm_sub_idx == 1)
     {
         draw_set_color(c_yellow);
-        draw_rectangle(_cx - _barw, _y1 - 3, _cx + _barw, _y1 + 31, true);
-        mm_draw_soul(_cx - _barw + 12, _y1 + 10);
+        draw_rectangle(_cx - _barw, _y1 - 2, _cx + _barw, _y1 + 28, true);
+        mm_draw_soul(_cx - _barw + 12, _y1 + 8);
     }
     else draw_set_color(c_white);
-    draw_text(_cx, _y1, _is_de ? ""Auf Mod-Updates pruefen  >"" : ""Check for Mod Updates  >"");
+    draw_text(_cx, _y1 - 1, _is_de ? ""Auf Mod-Updates pruefen  >"" : ""Check for Mod Updates  >"");
     draw_set_color(c_aqua);
-    draw_text_transformed(_cx, _y1 + 16, _is_de ? ""Installierte Mods ueber GameBanana abfragen"" : ""Check installed mods via GameBanana"", 0.68, 0.68, 0);
+    draw_text_transformed(_cx, _y1 + 14, _is_de ? ""Installierte Mods ueber GameBanana abfragen"" : ""Check installed mods via GameBanana"", 0.64, 0.64, 0);
 
     // Item 2: Auto-Import Ordner verarbeiten
     var _y2 = _s_y + _s_step * 2;
     if (mm_sub_idx == 2)
     {
         draw_set_color(c_yellow);
-        draw_rectangle(_cx - _barw, _y2 - 3, _cx + _barw, _y2 + 31, true);
-        mm_draw_soul(_cx - _barw + 12, _y2 + 10);
+        draw_rectangle(_cx - _barw, _y2 - 2, _cx + _barw, _y2 + 28, true);
+        mm_draw_soul(_cx - _barw + 12, _y2 + 8);
     }
     else draw_set_color(c_white);
-    draw_text(_cx, _y2, _is_de ? ""Auto-Import Ordner verarbeiten  >"" : ""Process Auto-Import Folder  >"");
+    draw_text(_cx, _y2 - 1, _is_de ? ""Auto-Import Ordner verarbeiten  >"" : ""Process Auto-Import Folder  >"");
     draw_set_color(c_aqua);
-    draw_text_transformed(_cx, _y2 + 16, _is_de ? ""Archive aus 'mods\_import' jetzt installieren"" : ""Install archives from 'mods\_import' now"", 0.68, 0.68, 0);
+    draw_text_transformed(_cx, _y2 + 14, _is_de ? ""Archive aus 'mods\_import' jetzt installieren"" : ""Install archives from 'mods\_import' now"", 0.64, 0.64, 0);
 
     // Item 3: Nach Lossless Scaling suchen
     var _y3 = _s_y + _s_step * 3;
     if (mm_sub_idx == 3)
     {
         draw_set_color(c_yellow);
-        draw_rectangle(_cx - _barw, _y3 - 3, _cx + _barw, _y3 + 31, true);
-        mm_draw_soul(_cx - _barw + 12, _y3 + 10);
+        draw_rectangle(_cx - _barw, _y3 - 2, _cx + _barw, _y3 + 28, true);
+        mm_draw_soul(_cx - _barw + 12, _y3 + 8);
     }
     else draw_set_color(c_white);
-    draw_text(_cx, _y3, _is_de ? ""Nach Lossless Scaling suchen  >"" : ""Scan for Lossless Scaling  >"");
+    draw_text(_cx, _y3 - 1, _is_de ? ""Nach Lossless Scaling suchen  >"" : ""Scan for Lossless Scaling  >"");
     draw_set_color(c_aqua);
-    draw_text_transformed(_cx, _y3 + 16, _is_de ? ""Steam-Installation pruefen & DELTARUNE-Profil einrichten"" : ""Verify Steam install & configure DELTARUNE profile"", 0.68, 0.68, 0);
+    draw_text_transformed(_cx, _y3 + 14, _is_de ? ""Steam-Installation pruefen & DELTARUNE-Profil einrichten"" : ""Verify Steam install & configure DELTARUNE profile"", 0.64, 0.64, 0);
 
     // Item 4: Selector Auto-Update
     var _y4 = _s_y + _s_step * 4;
     if (mm_sub_idx == 4)
     {
         draw_set_color(c_yellow);
-        draw_rectangle(_cx - _barw, _y4 - 3, _cx + _barw, _y4 + 31, true);
-        mm_draw_soul(_cx - _barw + 12, _y4 + 10);
+        draw_rectangle(_cx - _barw, _y4 - 2, _cx + _barw, _y4 + 28, true);
+        mm_draw_soul(_cx - _barw + 12, _y4 + 8);
     }
     else draw_set_color(c_white);
-    draw_text(_cx, _y4, _is_de ? (""Selector Auto-Update:  "" + (mm_autoupdate ? ""[AKTIV]"" : ""[AUS]"")) : (""Selector Auto-Update:  "" + (mm_autoupdate ? ""[ON]"" : ""[OFF]"")));
+    draw_text(_cx, _y4 - 1, _is_de ? (""Selector Auto-Update:  "" + (mm_autoupdate ? ""[AKTIV]"" : ""[AUS]"")) : (""Selector Auto-Update:  "" + (mm_autoupdate ? ""[ON]"" : ""[OFF]"")));
     draw_set_color(mm_autoupdate ? c_lime : c_dkgray);
-    draw_text_transformed(_cx, _y4 + 16, _is_de ? ""Automatisch nach neuen Versionen suchen"" : ""Automatically check for new versions on GitHub"", 0.68, 0.68, 0);
+    draw_text_transformed(_cx, _y4 + 14, _is_de ? ""Automatisch nach neuen Versionen suchen"" : ""Automatically check for new versions on GitHub"", 0.64, 0.64, 0);
 
-    // Item 5: Zurueck
-    var _y5 = _s_y + _s_step * 5 + 4;
+    // Item 5: Live-Details anzeigen
+    var _y5 = _s_y + _s_step * 5;
     if (mm_sub_idx == 5)
     {
         draw_set_color(c_yellow);
-        draw_rectangle(_cx - _barw, _y5 - 3, _cx + _barw, _y5 + 24, true);
-        mm_draw_soul(_cx - _barw + 12, _y5 + 6);
+        draw_rectangle(_cx - _barw, _y5 - 2, _cx + _barw, _y5 + 28, true);
+        mm_draw_soul(_cx - _barw + 12, _y5 + 8);
     }
     else draw_set_color(c_white);
-    draw_text(_cx, _y5 + 1, _is_de ? ""< Zurueck zu Einstellungen"" : ""< Back to Settings"");
+    draw_text(_cx, _y5 - 1, _is_de ? (""Live-Details anzeigen:  "" + (mm_show_details ? ""[AN]"" : ""[AUS]"")) : (""Show Live Details:  "" + (mm_show_details ? ""[ON]"" : ""[OFF]"")));
+    draw_set_color(mm_show_details ? c_lime : c_dkgray);
+    draw_text_transformed(_cx, _y5 + 14, _is_de ? ""Zeigt beim Laden/Download genau, was passiert"" : ""Shows exact step details during loading/downloads"", 0.64, 0.64, 0);
+
+    // Item 6: Zurueck
+    var _y6 = _s_y + _s_step * 6 + 2;
+    if (mm_sub_idx == 6)
+    {
+        draw_set_color(c_yellow);
+        draw_rectangle(_cx - _barw, _y6 - 2, _cx + _barw, _y6 + 22, true);
+        mm_draw_soul(_cx - _barw + 12, _y6 + 5);
+    }
+    else draw_set_color(c_white);
+    draw_text(_cx, _y6, _is_de ? ""< Zurueck zu Einstellungen"" : ""< Back to Settings"");
 
     draw_set_color(c_white);
     _draw_bar2(_cx, _gh * 0.855, ""[Z] "", _spr_confirm, _is_de ? ""Auswaehlen / Umschalten"" : ""Select / Toggle"", ""[X] "", _spr_back, _is_de ? ""Zurueck"" : ""Back"");
@@ -2280,15 +2403,7 @@ else if (mm_state == ""settings_mods"")
 else if (mm_state == ""modtools_wait"")
 {
     draw_text(_cx, _gh * 0.165, _is_de ? ""MOD-VERWALTUNG"" : ""MOD MANAGER"");
-
-    var _dots = """";
-    var _dcount = (mm_tools_timer div 15) mod 4;
-    for (var _di = 0; _di < _dcount; _di++) _dots += ""."";
-
-    draw_set_color(c_yellow);
-    draw_text(_cx, _gh * 0.42, mm_tools_status + _dots);
-    draw_set_color(c_silver);
-    draw_text_transformed(_cx, _gh * 0.50, _is_de ? ""(Bitte einen Moment Geduld...)"" : ""(Please wait a moment...)"", 0.8, 0.8, 0);
+    mm_draw_progress(_cx, _gh * 0.48, mm_tools_status, mm_tools_timer);
 }
 else if (mm_state == ""modtools_result"")
 {
@@ -2312,13 +2427,7 @@ else if (mm_state == ""modtools_result"")
 else if (mm_state == ""gb_wait"")
 {
     draw_text(_cx, _gh * 0.165, ""GAMEBANANA"");
-    var _gdots = """";
-    var _gdcount = (mm_gb_timer div 15) mod 4;
-    for (var _gdi = 0; _gdi < _gdcount; _gdi++) _gdots += ""."";
-    draw_set_color(c_yellow);
-    draw_text(_cx, _gh * 0.42, mm_gb_status + _gdots);
-    draw_set_color(c_silver);
-    draw_text_transformed(_cx, _gh * 0.50, _is_de ? ""(Bitte einen Moment Geduld...)"" : ""(Please wait a moment...)"", 0.8, 0.8, 0);
+    mm_draw_progress(_cx, _gh * 0.48, mm_gb_status, mm_gb_timer);
 }
 else if (mm_state == ""gb_browse"")
 {

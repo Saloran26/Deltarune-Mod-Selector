@@ -409,7 +409,7 @@ function Apply-Mod {
 
 function Clear-Signals {
     param([Parameter(Mandatory)]$cfg)
-    foreach ($n in "mod_request.txt","mod_ready.txt","profile_cmd.txt","profile_ready.txt","mod_tools_cmd.txt","mod_tools_ready.txt","mod_tools_result.txt","gb_cmd.txt","gb_ready.txt","gb_list.txt","gb_preview.txt","gb_dl_result.txt","gb_preview.png") {
+    foreach ($n in "mod_request.txt","mod_ready.txt","profile_cmd.txt","profile_ready.txt","mod_tools_cmd.txt","mod_tools_ready.txt","mod_tools_result.txt","gb_cmd.txt","gb_ready.txt","gb_list.txt","gb_preview.txt","gb_dl_result.txt","gb_preview.png","progress.txt") {
         $p = Join-Path $cfg.SignalDir $n
         if (Test-Path $p) { Remove-Item $p -Force -ErrorAction SilentlyContinue }
     }
@@ -1074,9 +1074,11 @@ function Apply-ChapterVariant {
         [Parameter(Mandatory)][int]$Chapter,
         [string]$ModName = 'vanilla'
     )
+    Set-LoaderProgress $cfg -Percent 15 -Step "Bereite Kapitel $Chapter vor..." -Detail "Stelle saubere Basisdateien her"
     _Apply-BaseChapterVariant -cfg $cfg -Chapter $Chapter -ModName $ModName
-    if ($Chapter -le 0) { return }
+    if ($Chapter -le 0) { Set-LoaderProgress $cfg -Percent 100 -Step "Fertig" -Detail ""; return }
     if (Get-MultiplayerSetting $cfg) {
+        Set-LoaderProgress $cfg -Percent 65 -Step "Aktiviere Multiplayer..." -Detail "Pruefe Cache / patche Kapitel $Chapter"
         $framerateMode = Get-FramerateModeSetting $cfg
         $fps60Active = ($framerateMode -eq 'engine')
         $thesiActive = Get-ThesiOverlaySetting $cfg
@@ -1091,6 +1093,7 @@ function Apply-ChapterVariant {
         if ($thesiActive)  { $variantKey += "_thesi" }
         $null = Apply-MultiplayerPatch -cfg $cfg -Chapter $Chapter -ModName $ModName -VariantKey $variantKey
     }
+    Set-LoaderProgress $cfg -Percent 100 -Step "Starte DELTARUNE..." -Detail "Kapitel $Chapter ($ModName)"
 }
 
 function _Apply-BaseChapterVariant {
@@ -1716,6 +1719,21 @@ function _Sanitize-GbText {
     return $clean
 }
 
+function Set-LoaderProgress {
+    param(
+        [Parameter(Mandatory)]$cfg,
+        [int]$Percent = 0,
+        [string]$Step = "",
+        [string]$Detail = ""
+    )
+    if ($Percent -lt 0) { $Percent = 0 }
+    if ($Percent -gt 100) { $Percent = 100 }
+    $s = _Sanitize-GbText $Step 48
+    $d = _Sanitize-GbText $Detail 54
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    try { [System.IO.File]::WriteAllText((Join-Path $cfg.SignalDir "progress.txt"), "$Percent|$s|$d", $utf8) } catch {}
+}
+
 function Read-GbBrowserCmd {
     param([Parameter(Mandatory)]$cfg)
     $p = Join-Path $cfg.SignalDir "gb_cmd.txt"
@@ -1737,6 +1755,7 @@ function Invoke-GbListCommand {
     $perPage = 8
     $lines = @()
     try {
+        Set-LoaderProgress $cfg -Percent 15 -Step "Verbinde mit GameBanana..." -Detail ($(if ($Query) { "Suche nach '$Query' (Seite $Page)" } else { "Lade Seite $Page ($Sort)" }))
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         if (-not [string]::IsNullOrWhiteSpace($Query)) {
             $encQ = [System.Uri]::EscapeDataString($Query.Trim())
@@ -1747,6 +1766,7 @@ function Invoke-GbListCommand {
             $url = "https://gamebanana.com/apiv11/Mod/Index?_nPerpage=$perPage&_nPage=$Page&_aFilters[Generic_Game]=6755&_sSort=Generic_MostDownloaded"
         }
         $res = Invoke-RestMethod -Uri $url -TimeoutSec 15 -ErrorAction Stop
+        Set-LoaderProgress $cfg -Percent 75 -Step "Verarbeite Mod-Liste..." -Detail "Bereite Eintraege fuer Menue auf"
         $records = @($res._aRecords)
         $hasNext = if ($records.Count -ge $perPage) { "1" } else { "0" }
         $lines += "$Page|$hasNext|$($records.Count)"
@@ -1763,6 +1783,7 @@ function Invoke-GbListCommand {
         $err = _Sanitize-GbText $_.Exception.Message 55
         $lines = @("$Page|0|0", "0|Fehler: $err|System|0|0|Error")
     }
+    Set-LoaderProgress $cfg -Percent 100 -Step "Fertig!" -Detail "Mod-Liste geladen"
     [System.IO.File]::WriteAllText((Join-Path $cfg.SignalDir "gb_list.txt"), (($lines -join "`r`n") + "`r`n"), $utf8)
     [System.IO.File]::WriteAllText((Join-Path $cfg.SignalDir "gb_ready.txt"), "list", $utf8)
 }
@@ -1777,6 +1798,7 @@ function Invoke-GbPreviewCommand {
     if (Test-Path $previewImgPath) { Remove-Item -LiteralPath $previewImgPath -Force -ErrorAction SilentlyContinue }
     $hasImg = "0"
     try {
+        Set-LoaderProgress $cfg -Percent 20 -Step "Lade Mod-Details..." -Detail "Frage GameBanana Mod #$ModId ab"
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         $m = Invoke-RestMethod -Uri "https://gamebanana.com/apiv11/Mod/$ModId/ProfilePage" -TimeoutSec 15 -ErrorAction Stop
         $name = _Sanitize-GbText $m._sName 44
@@ -1785,6 +1807,7 @@ function Invoke-GbPreviewCommand {
         $dl = if ($null -ne $m._nDownloadCount) { [string]$m._nDownloadCount } else { "0" }
         $likes = if ($null -ne $m._nLikeCount) { [string]$m._nLikeCount } else { "0" }
 
+        Set-LoaderProgress $cfg -Percent 50 -Step "Pruefe Kompatibilitaet..." -Detail "$name"
         # Inspect files for compatibility with Mod-Selector
         $files = @($m._aFiles)
         $bestFile = $null
@@ -1822,6 +1845,7 @@ function Invoke-GbPreviewCommand {
             $imgObj = $m._aPreviewMedia._aImages[0]
             $imgFile = if ($imgObj._sFile220) { $imgObj._sFile220 } else { $imgObj._sFile }
             if ($imgObj._sBaseUrl -and $imgFile) {
+                Set-LoaderProgress $cfg -Percent 75 -Step "Lade Vorschaubild..." -Detail "Konvertiere Screenshot fuer Menue"
                 try {
                     Add-Type -AssemblyName System.Drawing
                     $bytes = (Invoke-WebRequest -Uri "$($imgObj._sBaseUrl)/$imgFile" -UseBasicParsing -TimeoutSec 10).Content
@@ -1866,6 +1890,7 @@ function Invoke-GbPreviewCommand {
         $err = _Sanitize-GbText $_.Exception.Message 50
         $out = @($ModId, "Fehler beim Laden", $err, "", "0", "Fehler", "", "", "0", "", "", "")
     }
+    Set-LoaderProgress $cfg -Percent 100 -Step "Fertig!" -Detail "Vorschau bereit"
     [System.IO.File]::WriteAllText((Join-Path $cfg.SignalDir "gb_preview.txt"), (($out -join "`r`n") + "`r`n"), $utf8)
     [System.IO.File]::WriteAllText((Join-Path $cfg.SignalDir "gb_ready.txt"), "preview", $utf8)
 }
@@ -1877,7 +1902,9 @@ function Invoke-GbDownloadCommand {
     )
     $utf8 = New-Object System.Text.UTF8Encoding($false)
     $ok = "0"; $t1 = "Download fehlgeschlagen"; $t2 = ""; $t3 = ""
+    $tmpDir = $null
     try {
+        Set-LoaderProgress $cfg -Percent 5 -Step "Lade Mod-Infos..." -Detail "Frage GameBanana Mod #$ModId ab"
         $importerPs1 = Join-Path $cfg.GameDir "Import-Mod.ps1"
         if (-not (Test-Path $importerPs1)) { $importerPs1 = Join-Path (Split-Path $cfg.GameDir) "Import-Mod.ps1" }
         if (-not (Test-Path $importerPs1)) { throw "Import-Mod.ps1 nicht gefunden." }
@@ -1892,11 +1919,69 @@ function Invoke-GbDownloadCommand {
         }
         if (-not $info -or -not $bestFile) { throw "Keine unterstuetzte Mod-Datei auf GameBanana." }
 
-        & powershell -NoProfile -ExecutionPolicy Bypass -File $importerPs1 -Source "https://gamebanana.com/mods/$ModId" -GameDir $cfg.GameDir -Force -Silent *> $null
+        # Stream download with real byte-by-byte progress (10% -> 70%)
+        $tmpDir = Join-Path $env:TEMP ("dr_gb_dl_" + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
+        $dlPath = Join-Path $tmpDir $bestFile.FileName
+
+        $totalBytes = [int64]$bestFile.FileSize
+        $totalMbStr = if ($totalBytes -ge 1048576) { "$([math]::Round($totalBytes / 1048576, 1)) MB" } else { "$([math]::Round($totalBytes / 1024, 0)) KB" }
+        Set-LoaderProgress $cfg -Percent 10 -Step "Lade Mod herunter..." -Detail "$($bestFile.FileName) ($totalMbStr)"
+
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $req = [System.Net.HttpWebRequest]::Create($bestFile.DownloadUrl)
+        $req.UserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) DeltaruneModSelector/1.5.1'
+        $req.Timeout = 30000
+        $resp = $req.GetResponse()
+        if ($totalBytes -le 0 -and $resp.ContentLength -gt 0) { $totalBytes = $resp.ContentLength }
+        $inStream = $resp.GetResponseStream()
+        $outStream = [System.IO.File]::Create($dlPath)
+        $buf = New-Object byte[] 65536
+        [int64]$readTotal = 0
+        $lastReport = [DateTime]::UtcNow
+        try {
+            while (($read = $inStream.Read($buf, 0, $buf.Length)) -gt 0) {
+                $outStream.Write($buf, 0, $read)
+                $readTotal += $read
+                $now = [DateTime]::UtcNow
+                if (($now - $lastReport).TotalMilliseconds -ge 200) {
+                    $lastReport = $now
+                    $pct = if ($totalBytes -gt 0) { [int](10 + (60.0 * $readTotal / $totalBytes)) } else { 40 }
+                    $curMb = if ($totalBytes -ge 1048576) { "$([math]::Round($readTotal / 1048576, 1)) / $([math]::Round($totalBytes / 1048576, 1)) MB" } else { "$([math]::Round($readTotal / 1024, 0)) KB" }
+                    Set-LoaderProgress $cfg -Percent $pct -Step "Lade Mod herunter..." -Detail "$($bestFile.FileName) ($curMb)"
+                }
+            }
+        } finally {
+            $outStream.Close()
+            $inStream.Close()
+            $resp.Close()
+        }
+
+        Set-LoaderProgress $cfg -Percent 75 -Step "Entpacke & installiere..." -Detail "$($info.Name)"
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $importerPs1 -Source $dlPath -ModName $info.Name -GameDir $cfg.GameDir -Force -Silent *> $null
         if ($LASTEXITCODE -eq 0) {
+            # Attach GameBanana metadata to mod.json so updates work too
+            $cleanModName = $info.Name -replace '[\\/:*?"<>|]', ''
+            $modDir = Join-Path $cfg.ModsDir $cleanModName
+            if (Test-Path $modDir) {
+                $meta = Get-ModMetadata $modDir
+                if (-not $meta) { $meta = @{} }
+                $metaHash = @{}
+                $meta.PSObject.Properties | ForEach-Object { $metaHash[$_.Name] = $_.Value }
+                $metaHash["source"]         = "gamebanana"
+                $metaHash["gamebanana_id"]  = $info.Id
+                $metaHash["author"]         = $info.Author
+                $metaHash["version"]        = $info.Version
+                $metaHash["gamebanana_url"] = $info.Url
+                $metaHash["file_name"]      = $bestFile.FileName
+                $metaHash["file_timestamp"] = $bestFile.DateAdded
+                Set-ModMetadata -ModPath $modDir -Metadata $metaHash
+            }
+            Set-LoaderProgress $cfg -Percent 92 -Step "Aktualisiere Mod-Liste..." -Detail "Schreibe modlist.txt & Kompatibilitaet"
             $mods = @(Get-InstalledMods $cfg)
             Write-ModList $cfg $mods
             Write-MpCompatList $cfg
+            Set-LoaderProgress $cfg -Percent 100 -Step "Fertig!" -Detail "$($info.Name) installiert"
             $ok = "1"
             $t1 = "Mod installiert!"
             $t2 = _Sanitize-GbText $info.Name 46
@@ -1908,6 +1993,8 @@ function Invoke-GbDownloadCommand {
     } catch {
         $t2 = _Sanitize-GbText $_.Exception.Message 50
         $t3 = "Bitte Verbindung oder Mod-Format pruefen."
+    } finally {
+        if ($tmpDir -and (Test-Path $tmpDir)) { Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue }
     }
     $out = @($ok, $t1, $t2, $t3)
     [System.IO.File]::WriteAllText((Join-Path $cfg.SignalDir "gb_dl_result.txt"), (($out -join "`r`n") + "`r`n"), $utf8)
@@ -2032,7 +2119,9 @@ function Start-ModLoader {
             if ($tcmd) {
                 if ($tcmd -eq 'check_updates') {
                     try {
+                        Set-LoaderProgress $cfg -Percent 20 -Step "Pruefe Mod-Updates..." -Detail "Frage GameBanana API ab"
                         $updates = @(Get-ModUpdates $cfg)
+                        Set-LoaderProgress $cfg -Percent 90 -Step "Werte Ergebnisse aus..." -Detail "Vergleiche Versionen"
                         $withUpdates = @($updates | Where-Object { $_.HasUpdate })
                         $gbCount = @($updates | Where-Object { $_.GameBananaId }).Count
                         if ($gbCount -eq 0) {
@@ -2046,19 +2135,25 @@ function Start-ModLoader {
                     } catch {
                         Set-ModToolsResult $cfg "Fehler beim Update-Check" $_.Exception.Message "Bitte Internetverbindung pruefen."
                     }
+                    Set-LoaderProgress $cfg -Percent 100 -Step "Fertig!" -Detail ""
                 } elseif ($tcmd -eq 'auto_import') {
                     try {
+                        Set-LoaderProgress $cfg -Percent 25 -Step "Pruefe Auto-Import Ordner..." -Detail "mods\_import"
                         Invoke-AutoImportFolder $cfg
+                        Set-LoaderProgress $cfg -Percent 85 -Step "Aktualisiere Mod-Liste..." -Detail ""
                         $mods = @(Get-InstalledMods $cfg)
                         Write-ModList $cfg $mods
                         Set-ModToolsResult $cfg "Auto-Import durchgefuehrt!" "$($mods.Count) Mods jetzt installiert." "Mod-Liste wurde aktualisiert."
                     } catch {
                         Set-ModToolsResult $cfg "Fehler beim Auto-Import" $_.Exception.Message "Pruefe Ordner mods\_import."
                     }
+                    Set-LoaderProgress $cfg -Percent 100 -Step "Fertig!" -Detail ""
                 } elseif ($tcmd -eq 'scan_lss') {
                     try {
+                        Set-LoaderProgress $cfg -Percent 30 -Step "Suche Lossless Scaling..." -Detail "Pruefe Steam-Bibliotheken"
                         $lssExe = Find-LosslessScalingExe $cfg
                         if ($lssExe) {
+                            Set-LoaderProgress $cfg -Percent 80 -Step "Konfiguriere Profil..." -Detail "DELTARUNE (LSFG 3)"
                             Set-LosslessScalingProfile $cfg
                             Set-FramerateModeSetting $cfg -Mode 'lossless'
                             Set-ModToolsResult $cfg "Lossless Scaling eingerichtet!" "Profil 'DELTARUNE' (LSFG 3) aktiv." "Framerate-Modus: [Lossless Scaling] aktiviert."
@@ -2068,12 +2163,15 @@ function Start-ModLoader {
                     } catch {
                         Set-ModToolsResult $cfg "Fehler beim Einrichten von LSS" $_.Exception.Message "Bitte Pfade pruefen."
                     }
+                    Set-LoaderProgress $cfg -Percent 100 -Step "Fertig!" -Detail ""
                 } elseif ($tcmd -like 'check_mp_compat|*') {
                     try {
                         $mpParts = $tcmd.Split('|', 3)
                         $mpCh = [int]$mpParts[1]
                         $mpModName = $mpParts[2].Trim()
+                        Set-LoaderProgress $cfg -Percent 35 -Step "Teste Multiplayer-Patch..." -Detail "$mpModName (Kapitel $mpCh)"
                         $isCompat = Test-MpModCompatibility -cfg $cfg -Chapter $mpCh -ModName $mpModName
+                        Set-LoaderProgress $cfg -Percent 100 -Step "Fertig!" -Detail ""
                         if ($isCompat) {
                             Set-ModToolsResult $cfg "Multiplayer: KOMPATIBEL!" "$mpModName (Kapitel $mpCh)" "Funktioniert mit Online-Koop (F9 im Spiel)."
                         } else {
@@ -2154,4 +2252,4 @@ function Start-ModLoader {
     }
 }
 
-Export-ModuleMember -Function Get-ModLoaderConfig, Backup-FileIfNeeded, Get-InstalledMods, Write-ModList, Restore-Vanilla, Apply-Mod, Clear-Signals, Read-Request, Set-Ready, Start-ModLoader, Get-ChapterSaveFiles, Write-ProfileList, Get-ProfileDir, Swap-InProfile, Swap-OutProfile, New-Profile, Remove-Profile, Read-ProfileCmd, Set-ProfileReady, Read-ModToolsCmd, Set-ModToolsResult, Get-SelectorVersion, Compare-SemVer, Test-DataWinPatched, Get-SelectorSettings, Set-SelectorSettings, Get-LatestSelectorRelease, Get-UtmtCli, Invoke-DataWinRepatch, Invoke-SelectorSelfUpdate, Invoke-UpdateCheck, Get-ThesiOverlaySetting, Set-ThesiOverlaySetting, Apply-ThesiOverlay, Get-Fps60PatchSetting, Set-Fps60PatchSetting, Get-GermanPatchSetting, Set-GermanPatchSetting, Get-MenuLangSetting, Set-MenuLangSetting, Apply-ChapterVariant, Get-ModMetadata, Set-ModMetadata, Get-GameBananaModInfo, Get-ModUpdates, Update-DeltaruneMod, Invoke-AutoImportFolder, Get-FramerateModeSetting, Set-FramerateModeSetting, Get-LsfgFpsSetting, Set-LsfgFpsSetting, Get-LsfgModeSetting, Set-LsfgModeSetting, Get-LsfgFlowSetting, Set-LsfgFlowSetting, Find-LosslessScalingExe, Set-LosslessScalingProfile, Start-LosslessScalingIfEnabled, Stop-LosslessScalingIfStarted, Invoke-LosslessScalingFirstRunCheck, Get-MultiplayerSetting, Set-MultiplayerSetting, Get-MultiplayerPatcher, Write-MpCompatList, Test-MpModCompatibility, Apply-MultiplayerPatch, Read-GbBrowserCmd, Invoke-GbListCommand, Invoke-GbPreviewCommand, Invoke-GbDownloadCommand
+Export-ModuleMember -Function Get-ModLoaderConfig, Backup-FileIfNeeded, Get-InstalledMods, Write-ModList, Restore-Vanilla, Apply-Mod, Clear-Signals, Read-Request, Set-Ready, Start-ModLoader, Get-ChapterSaveFiles, Write-ProfileList, Get-ProfileDir, Swap-InProfile, Swap-OutProfile, New-Profile, Remove-Profile, Read-ProfileCmd, Set-ProfileReady, Read-ModToolsCmd, Set-ModToolsResult, Get-SelectorVersion, Compare-SemVer, Test-DataWinPatched, Get-SelectorSettings, Set-SelectorSettings, Get-LatestSelectorRelease, Get-UtmtCli, Invoke-DataWinRepatch, Invoke-SelectorSelfUpdate, Invoke-UpdateCheck, Get-ThesiOverlaySetting, Set-ThesiOverlaySetting, Apply-ThesiOverlay, Get-Fps60PatchSetting, Set-Fps60PatchSetting, Get-GermanPatchSetting, Set-GermanPatchSetting, Get-MenuLangSetting, Set-MenuLangSetting, Apply-ChapterVariant, Get-ModMetadata, Set-ModMetadata, Get-GameBananaModInfo, Get-ModUpdates, Update-DeltaruneMod, Invoke-AutoImportFolder, Get-FramerateModeSetting, Set-FramerateModeSetting, Get-LsfgFpsSetting, Set-LsfgFpsSetting, Get-LsfgModeSetting, Set-LsfgModeSetting, Get-LsfgFlowSetting, Set-LsfgFlowSetting, Find-LosslessScalingExe, Set-LosslessScalingProfile, Start-LosslessScalingIfEnabled, Stop-LosslessScalingIfStarted, Invoke-LosslessScalingFirstRunCheck, Get-MultiplayerSetting, Set-MultiplayerSetting, Get-MultiplayerPatcher, Write-MpCompatList, Test-MpModCompatibility, Apply-MultiplayerPatch, Set-LoaderProgress, Read-GbBrowserCmd, Invoke-GbListCommand, Invoke-GbPreviewCommand, Invoke-GbDownloadCommand
