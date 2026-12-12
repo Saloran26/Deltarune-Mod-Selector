@@ -308,6 +308,101 @@ mm_tools_result1 = """";
 mm_tools_result2 = """";
 mm_tools_result3 = """";
 mm_tools_timer = 0;
+mm_tools_return = ""settings_mods"";
+
+mm_mp_enabled = false;
+if (file_exists(""multiplayer.txt""))
+{
+    var _mpf = file_text_open_read(""multiplayer.txt"");
+    var _mpv = file_text_read_string(_mpf);
+    file_text_close(_mpf);
+    mm_mp_enabled = (string_pos(""1"", _mpv) > 0);
+}
+else
+{
+    var _mpf2 = file_text_open_write(""multiplayer.txt"");
+    file_text_write_string(_mpf2, ""0"");
+    file_text_close(_mpf2);
+}
+
+mm_mp_compat_names = [];
+mm_mp_compat_vals  = [];
+mm_load_mp_compat = function()
+{
+    mm_mp_compat_names = [];
+    mm_mp_compat_vals  = [];
+    if (file_exists(""mp_compat.txt""))
+    {
+        var _mcf = file_text_open_read(""mp_compat.txt"");
+        while (!file_text_eof(_mcf))
+        {
+            var _mcl = file_text_read_string(_mcf);
+            file_text_readln(_mcf);
+            var _p1 = string_pos(""|"", _mcl);
+            if (_p1 > 0)
+            {
+                var _ch_s = real(string_copy(_mcl, 1, _p1 - 1));
+                var _rest = string_copy(_mcl, _p1 + 1, string_length(_mcl) - _p1);
+                var _p2 = string_pos(""|"", _rest);
+                if (_p2 > 0 && _ch_s == mm_chapter)
+                {
+                    var _mn = string_copy(_rest, 1, _p2 - 1);
+                    var _st = string_trim(string_copy(_rest, _p2 + 1, string_length(_rest) - _p2));
+                    array_push(mm_mp_compat_names, _mn);
+                    array_push(mm_mp_compat_vals, _st);
+                }
+            }
+        }
+        file_text_close(_mcf);
+    }
+};
+mm_load_mp_compat();
+
+mm_get_mp_compat = function(_mname)
+{
+    if (_mname == ""Vanilla"" || _mname == ""vanilla"") return ""ok"";
+    for (var _ci = 0; _ci < array_length(mm_mp_compat_names); _ci++)
+    {
+        if (mm_mp_compat_names[_ci] == _mname)
+            return mm_mp_compat_vals[_ci];
+    }
+    return ""unknown"";
+};
+
+// GameBanana Mod Browser state
+mm_gb_page = 1;
+mm_gb_has_next = false;
+mm_gb_sort = ""top"";
+mm_gb_query = """";
+mm_gb_items = [];
+mm_gb_idx = 0;
+mm_gb_op = """";
+mm_gb_status = """";
+mm_gb_timer = 0;
+mm_gb_prev_id = 0;
+mm_gb_prev_name = """";
+mm_gb_prev_meta = """";
+mm_gb_prev_stats = """";
+mm_gb_prev_compat_ok = false;
+mm_gb_prev_compat_txt = """";
+mm_gb_prev_chapters = """";
+mm_gb_prev_file = """";
+mm_gb_prev_d1 = """";
+mm_gb_prev_d2 = """";
+mm_gb_prev_d3 = """";
+mm_gb_prev_spr = -1;
+mm_gb_dl_ok = false;
+mm_gb_dl_t1 = """";
+mm_gb_dl_t2 = """";
+mm_gb_dl_t3 = """";
+mm_gb_kb_x = 0;
+mm_gb_kb_y = 0;
+mm_gb_kb_rows = [
+    [""A"",""B"",""C"",""D"",""E"",""F"",""G"",""H"",""I"",""J""],
+    [""K"",""L"",""M"",""N"",""O"",""P"",""Q"",""R"",""S"",""T""],
+    [""U"",""V"",""W"",""X"",""Y"",""Z"",""0"",""1"",""2"",""3""],
+    [""4"",""5"",""6"",""7"",""8"",""9"",""-"",""_"","" "",""<""]
+];
 
 mm_draw_soul = function(_hx, _hy)
 {
@@ -553,12 +648,43 @@ if (mm_state == ""select"")
         audio_play_sound(snd_menumove, 50, 0);
     }
 
+    if (keyboard_check_pressed(ord(""M"")))
+    {
+        mm_mp_enabled = !mm_mp_enabled;
+        audio_play_sound(snd_select, 50, 0);
+        var _mpw = file_text_open_write(""multiplayer.txt"");
+        file_text_write_string(_mpw, mm_mp_enabled ? ""1"" : ""0"");
+        file_text_close(_mpw);
+    }
+
+    var _mp_check_btn = keyboard_check_pressed(ord(""T""));
     var _toggle = keyboard_check_pressed(ord(""U""));
-    if (!_toggle && instance_exists(obj_gamecontroller))
+    if (!_mp_check_btn && !_toggle && instance_exists(obj_gamecontroller))
     {
         var _gpt = obj_gamecontroller.gamepad_id;
         if (gamepad_button_check_pressed(_gpt, gp_face3))
-            _toggle = true;
+        {
+            if (mm_mp_enabled && mm_index > 0)
+                _mp_check_btn = true;
+            else
+                _toggle = true;
+        }
+    }
+    if (_mp_check_btn && mm_index > 0)
+    {
+        audio_play_sound(snd_select, 50, 0);
+        var _mcf = file_text_open_write(""mod_tools_cmd.txt"");
+        file_text_write_string(_mcf, ""check_mp_compat|"" + string(mm_chapter) + ""|"" + mm_names[mm_index]);
+        file_text_close(_mcf);
+        mm_tools_op = ""check_mp_compat"";
+        mm_tools_return = ""select"";
+        mm_tools_status = _is_de ? ""Pruefe Multiplayer-Kompatibilitaet..."" : ""Checking Multiplayer compatibility..."";
+        mm_tools_result1 = """";
+        mm_tools_result2 = """";
+        mm_tools_result3 = """";
+        mm_tools_timer = 0;
+        mm_state = ""modtools_wait"";
+        exit;
     }
     if (_toggle)
     {
@@ -613,7 +739,7 @@ if (mm_state == ""select"")
 }
 else if (mm_state == ""settings"")
 {
-    var _cat_count = 5;
+    var _cat_count = 6;
     if (up_p())
     {
         mm_sidx = ((mm_sidx - 1) + _cat_count) mod _cat_count;
@@ -626,30 +752,39 @@ else if (mm_state == ""settings"")
     }
 
     var _s_action = button1_p() || keyboard_check_pressed(vk_space) || keyboard_check_pressed(vk_enter);
-    if (_s_action || right_p())
+    var _s_lr = left_p() || right_p();
+    if (mm_sidx == 0 && (_s_action || _s_lr))
+    {
+        mm_mp_enabled = !mm_mp_enabled;
+        audio_play_sound(snd_select, 50, 0);
+        var _mpw = file_text_open_write(""multiplayer.txt"");
+        file_text_write_string(_mpw, mm_mp_enabled ? ""1"" : ""0"");
+        file_text_close(_mpw);
+    }
+    else if (_s_action || right_p())
     {
         audio_play_sound(snd_select, 50, 0);
-        if (mm_sidx == 0)
+        if (mm_sidx == 1)
         {
             mm_state = ""settings_gfx"";
             mm_sub_idx = 0;
         }
-        else if (mm_sidx == 1)
+        else if (mm_sidx == 2)
         {
             mm_state = ""settings_lang"";
             mm_sub_idx = 0;
         }
-        else if (mm_sidx == 2)
+        else if (mm_sidx == 3)
         {
             mm_state = ""settings_mods"";
             mm_sub_idx = 0;
         }
-        else if (mm_sidx == 3)
+        else if (mm_sidx == 4)
         {
             mm_state = ""credits"";
             mm_credits_scroll = 0;
         }
-        else if (mm_sidx == 4)
+        else if (mm_sidx == 5)
         {
             audio_play_sound(snd_swing, 50, 0);
             mm_state = ""select"";
@@ -836,7 +971,7 @@ else if (mm_state == ""settings_lang"")
 }
 else if (mm_state == ""settings_mods"")
 {
-    var _count = 5;
+    var _count = 6;
     if (up_p())
     {
         mm_sub_idx = ((mm_sub_idx - 1) + _count) mod _count;
@@ -858,16 +993,17 @@ else if (mm_state == ""settings_mods"")
             if (_act)
             {
                 audio_play_sound(snd_select, 50, 0);
-                var _ucf = file_text_open_write(""mod_tools_cmd.txt"");
-                file_text_write_string(_ucf, ""check_updates"");
-                file_text_close(_ucf);
-                mm_tools_op = ""check_updates"";
-                mm_tools_status = _is_de ? ""Pruefe GameBanana auf Updates..."" : ""Checking GameBanana for updates..."";
-                mm_tools_result1 = """";
-                mm_tools_result2 = """";
-                mm_tools_result3 = """";
-                mm_tools_timer = 0;
-                mm_state = ""modtools_wait"";
+                mm_gb_page = 1;
+                mm_gb_sort = ""top"";
+                mm_gb_query = """";
+                mm_gb_idx = 0;
+                var _gbf = file_text_open_write(""gb_cmd.txt"");
+                file_text_write_string(_gbf, ""list|1|top|"");
+                file_text_close(_gbf);
+                mm_gb_op = ""list"";
+                mm_gb_status = _is_de ? ""Lade Mods von GameBanana..."" : ""Loading mods from GameBanana..."";
+                mm_gb_timer = 0;
+                mm_state = ""gb_wait"";
             }
         }
         else if (mm_sub_idx == 1)
@@ -875,11 +1011,12 @@ else if (mm_state == ""settings_mods"")
             if (_act)
             {
                 audio_play_sound(snd_select, 50, 0);
-                var _icf = file_text_open_write(""mod_tools_cmd.txt"");
-                file_text_write_string(_icf, ""auto_import"");
-                file_text_close(_icf);
-                mm_tools_op = ""auto_import"";
-                mm_tools_status = _is_de ? ""Verarbeite Ordner mods\_import..."" : ""Processing mods\_import folder..."";
+                var _ucf = file_text_open_write(""mod_tools_cmd.txt"");
+                file_text_write_string(_ucf, ""check_updates"");
+                file_text_close(_ucf);
+                mm_tools_op = ""check_updates"";
+                mm_tools_return = ""settings_mods"";
+                mm_tools_status = _is_de ? ""Pruefe GameBanana auf Updates..."" : ""Checking GameBanana for updates..."";
                 mm_tools_result1 = """";
                 mm_tools_result2 = """";
                 mm_tools_result3 = """";
@@ -892,11 +1029,12 @@ else if (mm_state == ""settings_mods"")
             if (_act)
             {
                 audio_play_sound(snd_select, 50, 0);
-                var _scf = file_text_open_write(""mod_tools_cmd.txt"");
-                file_text_write_string(_scf, ""scan_lss"");
-                file_text_close(_scf);
-                mm_tools_op = ""scan_lss"";
-                mm_tools_status = _is_de ? ""Suche Lossless Scaling..."" : ""Scanning for Lossless Scaling..."";
+                var _icf = file_text_open_write(""mod_tools_cmd.txt"");
+                file_text_write_string(_icf, ""auto_import"");
+                file_text_close(_icf);
+                mm_tools_op = ""auto_import"";
+                mm_tools_return = ""settings_mods"";
+                mm_tools_status = _is_de ? ""Verarbeite Ordner mods\_import..."" : ""Processing mods\_import folder..."";
                 mm_tools_result1 = """";
                 mm_tools_result2 = """";
                 mm_tools_result3 = """";
@@ -906,13 +1044,31 @@ else if (mm_state == ""settings_mods"")
         }
         else if (mm_sub_idx == 3)
         {
+            if (_act)
+            {
+                audio_play_sound(snd_select, 50, 0);
+                var _scf = file_text_open_write(""mod_tools_cmd.txt"");
+                file_text_write_string(_scf, ""scan_lss"");
+                file_text_close(_scf);
+                mm_tools_op = ""scan_lss"";
+                mm_tools_return = ""settings_mods"";
+                mm_tools_status = _is_de ? ""Suche Lossless Scaling..."" : ""Scanning for Lossless Scaling..."";
+                mm_tools_result1 = """";
+                mm_tools_result2 = """";
+                mm_tools_result3 = """";
+                mm_tools_timer = 0;
+                mm_state = ""modtools_wait"";
+            }
+        }
+        else if (mm_sub_idx == 4)
+        {
             mm_autoupdate = !mm_autoupdate;
             audio_play_sound(snd_select, 50, 0);
             var _uf = file_text_open_write(""autoupdate.txt"");
             file_text_write_string(_uf, mm_autoupdate ? ""1"" : ""0"");
             file_text_close(_uf);
         }
-        else if (mm_sub_idx == 4)
+        else if (mm_sub_idx == 5)
         {
             audio_play_sound(snd_swing, 50, 0);
             mm_state = ""settings"";
@@ -999,10 +1155,11 @@ else if (mm_state == ""modtools_wait"")
         }
 
         mm_load_modlist();
+        mm_load_mp_compat();
         audio_play_sound(snd_select, 50, 0);
         mm_state = ""modtools_result"";
     }
-    else if (mm_tools_timer > 360)
+    else if (mm_tools_timer > 600)
     {
         if (file_exists(""mod_tools_cmd.txt""))
             file_delete(""mod_tools_cmd.txt"");
@@ -1018,7 +1175,374 @@ else if (mm_state == ""modtools_result"")
     if (button1_p() || button2_p() || _cancel || keyboard_check_pressed(vk_space) || keyboard_check_pressed(vk_enter))
     {
         audio_play_sound(snd_swing, 50, 0);
+        mm_state = mm_tools_return;
+    }
+}
+else if (mm_state == ""gb_wait"")
+{
+    mm_gb_timer += 1;
+    if (file_exists(""gb_ready.txt""))
+    {
+        var _grf = file_text_open_read(""gb_ready.txt"");
+        var _grv = string_trim(file_text_read_string(_grf));
+        file_text_close(_grf);
+        file_delete(""gb_ready.txt"");
+        if (file_exists(""gb_cmd.txt"")) file_delete(""gb_cmd.txt"");
+
+        if (_grv == ""list"")
+        {
+            mm_gb_items = [];
+            if (file_exists(""gb_list.txt""))
+            {
+                var _glf = file_text_open_read(""gb_list.txt"");
+                if (!file_text_eof(_glf))
+                {
+                    var _hdr = file_text_read_string(_glf);
+                    file_text_readln(_glf);
+                    var _hp1 = string_pos(""|"", _hdr);
+                    if (_hp1 > 0)
+                    {
+                        mm_gb_page = real(string_copy(_hdr, 1, _hp1 - 1));
+                        var _hr1 = string_copy(_hdr, _hp1 + 1, string_length(_hdr) - _hp1);
+                        var _hp2 = string_pos(""|"", _hr1);
+                        if (_hp2 > 0)
+                            mm_gb_has_next = (string_copy(_hr1, 1, _hp2 - 1) == ""1"");
+                    }
+                }
+                while (!file_text_eof(_glf))
+                {
+                    var _gline = file_text_read_string(_glf);
+                    file_text_readln(_glf);
+                    if (string_length(_gline) > 2)
+                    {
+                        // id|name|author|likes|hasFiles|cat
+                        var _parts = string_split(_gline, ""|"");
+                        if (array_length(_parts) >= 6)
+                        {
+                            array_push(mm_gb_items, {
+                                mod_id: real(_parts[0]),
+                                name: _parts[1],
+                                author: _parts[2],
+                                likes: _parts[3],
+                                has_files: (_parts[4] == ""1""),
+                                cat: _parts[5]
+                            });
+                        }
+                    }
+                }
+                file_text_close(_glf);
+            }
+            mm_gb_idx = 0;
+            audio_play_sound(snd_select, 50, 0);
+            mm_state = ""gb_browse"";
+        }
+        else if (_grv == ""preview"")
+        {
+            if (mm_gb_prev_spr >= 0) { sprite_delete(mm_gb_prev_spr); mm_gb_prev_spr = -1; }
+            if (file_exists(""gb_preview.txt""))
+            {
+                var _gpf = file_text_open_read(""gb_preview.txt"");
+                var _plines = [];
+                while (!file_text_eof(_gpf))
+                {
+                    array_push(_plines, file_text_read_string(_gpf));
+                    file_text_readln(_gpf);
+                }
+                file_text_close(_gpf);
+                if (array_length(_plines) >= 12)
+                {
+                    mm_gb_prev_id         = real(_plines[0]);
+                    mm_gb_prev_name       = _plines[1];
+                    mm_gb_prev_meta       = _plines[2];
+                    mm_gb_prev_stats      = _plines[3];
+                    mm_gb_prev_compat_ok  = (_plines[4] == ""1"");
+                    mm_gb_prev_compat_txt = _plines[5];
+                    mm_gb_prev_chapters   = _plines[6];
+                    mm_gb_prev_file       = _plines[7];
+                    if (_plines[8] == ""1"" && file_exists(""gb_preview.png""))
+                    {
+                        mm_gb_prev_spr = sprite_add(""gb_preview.png"", 1, false, true, 0, 0);
+                    }
+                    mm_gb_prev_d1 = _plines[9];
+                    mm_gb_prev_d2 = _plines[10];
+                    mm_gb_prev_d3 = _plines[11];
+                }
+            }
+            audio_play_sound(snd_select, 50, 0);
+            mm_state = ""gb_preview"";
+        }
+        else if (_grv == ""download"")
+        {
+            if (file_exists(""gb_dl_result.txt""))
+            {
+                var _gdf = file_text_open_read(""gb_dl_result.txt"");
+                var _dlines = [];
+                while (!file_text_eof(_gdf))
+                {
+                    array_push(_dlines, file_text_read_string(_gdf));
+                    file_text_readln(_gdf);
+                }
+                file_text_close(_gdf);
+                if (array_length(_dlines) >= 4)
+                {
+                    mm_gb_dl_ok = (_dlines[0] == ""1"");
+                    mm_gb_dl_t1 = _dlines[1];
+                    mm_gb_dl_t2 = _dlines[2];
+                    mm_gb_dl_t3 = _dlines[3];
+                }
+            }
+            mm_load_modlist();
+            mm_load_mp_compat();
+            audio_play_sound(mm_gb_dl_ok ? snd_select : snd_swing, 50, 0);
+            mm_state = ""gb_dl_result"";
+        }
+    }
+    else if (mm_gb_timer > 1800)
+    {
+        if (file_exists(""gb_cmd.txt"")) file_delete(""gb_cmd.txt"");
+        mm_gb_dl_ok = false;
+        mm_gb_dl_t1 = _is_de ? ""Zeitueberschreitung"" : ""Request timed out"";
+        mm_gb_dl_t2 = _is_de ? ""Hintergrund-Loader nicht aktiv oder offline."" : ""Background loader inactive or offline."";
+        mm_gb_dl_t3 = _is_de ? ""Bitte ueber ModLoader starten."" : ""Please launch via ModLoader."";
+        mm_state = ""gb_dl_result"";
+    }
+}
+else if (mm_state == ""gb_browse"")
+{
+    var _nitems = array_length(mm_gb_items);
+    if (_nitems > 0)
+    {
+        if (up_p())
+        {
+            mm_gb_idx = ((mm_gb_idx - 1) + _nitems) mod _nitems;
+            audio_play_sound(snd_menumove, 50, 0);
+        }
+        if (down_p())
+        {
+            mm_gb_idx = (mm_gb_idx + 1) mod _nitems;
+            audio_play_sound(snd_menumove, 50, 0);
+        }
+    }
+
+    // Page navigation: Left / Right or LB / RB
+    var _prev_p = left_p();
+    var _next_p = right_p();
+    var _open_search = keyboard_check_pressed(ord(""S"")) || keyboard_check_pressed(ord(""F""));
+    var _toggle_sort = keyboard_check_pressed(vk_tab);
+    if (instance_exists(obj_gamecontroller))
+    {
+        var _gpg = obj_gamecontroller.gamepad_id;
+        if (gamepad_button_check_pressed(_gpg, gp_shoulderl)) _prev_p = true;
+        if (gamepad_button_check_pressed(_gpg, gp_shoulderr)) _next_p = true;
+        if (gamepad_button_check_pressed(_gpg, gp_face4)) _open_search = true;
+        if (gamepad_button_check_pressed(_gpg, gp_face3)) _toggle_sort = true;
+    }
+
+    if (_prev_p && mm_gb_page > 1)
+    {
+        audio_play_sound(snd_menumove, 50, 0);
+        mm_gb_page -= 1;
+        var _gf1 = file_text_open_write(""gb_cmd.txt"");
+        file_text_write_string(_gf1, ""list|"" + string(mm_gb_page) + ""|"" + mm_gb_sort + ""|"" + mm_gb_query);
+        file_text_close(_gf1);
+        mm_gb_op = ""list"";
+        mm_gb_status = _is_de ? ""Lade Seite "" + string(mm_gb_page) + ""..."" : ""Loading page "" + string(mm_gb_page) + ""..."";
+        mm_gb_timer = 0;
+        mm_state = ""gb_wait"";
+    }
+    else if (_next_p && mm_gb_has_next)
+    {
+        audio_play_sound(snd_menumove, 50, 0);
+        mm_gb_page += 1;
+        var _gf2 = file_text_open_write(""gb_cmd.txt"");
+        file_text_write_string(_gf2, ""list|"" + string(mm_gb_page) + ""|"" + mm_gb_sort + ""|"" + mm_gb_query);
+        file_text_close(_gf2);
+        mm_gb_op = ""list"";
+        mm_gb_status = _is_de ? ""Lade Seite "" + string(mm_gb_page) + ""..."" : ""Loading page "" + string(mm_gb_page) + ""..."";
+        mm_gb_timer = 0;
+        mm_state = ""gb_wait"";
+    }
+    else if (_toggle_sort)
+    {
+        audio_play_sound(snd_select, 50, 0);
+        mm_gb_sort = (mm_gb_sort == ""top"") ? ""new"" : ""top"";
+        mm_gb_page = 1;
+        var _gf3 = file_text_open_write(""gb_cmd.txt"");
+        file_text_write_string(_gf3, ""list|1|"" + mm_gb_sort + ""|"" + mm_gb_query);
+        file_text_close(_gf3);
+        mm_gb_op = ""list"";
+        mm_gb_status = _is_de ? ""Sortiere Mods..."" : ""Sorting mods..."";
+        mm_gb_timer = 0;
+        mm_state = ""gb_wait"";
+    }
+    else if (_open_search)
+    {
+        audio_play_sound(snd_select, 50, 0);
+        mm_gb_kb_x = 0;
+        mm_gb_kb_y = 0;
+        keyboard_string = """";
+        mm_state = ""gb_search"";
+    }
+    else if ((button1_p() || keyboard_check_pressed(vk_space) || keyboard_check_pressed(vk_enter)) && _nitems > 0)
+    {
+        var _sel_it = mm_gb_items[mm_gb_idx];
+        if (_sel_it.mod_id > 0)
+        {
+            audio_play_sound(snd_select, 50, 0);
+            var _gf4 = file_text_open_write(""gb_cmd.txt"");
+            file_text_write_string(_gf4, ""preview|"" + string(_sel_it.mod_id));
+            file_text_close(_gf4);
+            mm_gb_op = ""preview"";
+            mm_gb_status = _is_de ? ""Lade Vorschau..."" : ""Loading preview..."";
+            mm_gb_timer = 0;
+            mm_state = ""gb_wait"";
+        }
+    }
+    else if (_cancel)
+    {
+        audio_play_sound(snd_swing, 50, 0);
         mm_state = ""settings_mods"";
+    }
+}
+else if (mm_state == ""gb_search"")
+{
+    // Keyboard direct typing
+    if (string_length(keyboard_string) > 0)
+    {
+        for (var _ki = 1; _ki <= string_length(keyboard_string); _ki++)
+        {
+            var _ch = string_char_at(keyboard_string, _ki);
+            var _ord = ord(_ch);
+            if (((_ord >= 32 && _ord <= 126) && _ch != ""|"") && string_length(mm_gb_query) < 28)
+                mm_gb_query += _ch;
+        }
+        keyboard_string = """";
+    }
+    if (keyboard_check_pressed(vk_backspace) && string_length(mm_gb_query) > 0)
+    {
+        mm_gb_query = string_copy(mm_gb_query, 1, string_length(mm_gb_query) - 1);
+        audio_play_sound(snd_menumove, 50, 0);
+    }
+
+    // On-screen keyboard grid navigation (5 rows: 0..3 = 10 keys, 4 = 3 action buttons)
+    if (up_p())
+    {
+        mm_gb_kb_y = (mm_gb_kb_y - 1 + 5) mod 5;
+        if (mm_gb_kb_y == 4 && mm_gb_kb_x > 2) mm_gb_kb_x = 2;
+        audio_play_sound(snd_menumove, 50, 0);
+    }
+    if (down_p())
+    {
+        mm_gb_kb_y = (mm_gb_kb_y + 1) mod 5;
+        if (mm_gb_kb_y == 4 && mm_gb_kb_x > 2) mm_gb_kb_x = 2;
+        audio_play_sound(snd_menumove, 50, 0);
+    }
+    var _row_len = (mm_gb_kb_y == 4) ? 3 : 10;
+    if (left_p())
+    {
+        mm_gb_kb_x = (mm_gb_kb_x - 1 + _row_len) mod _row_len;
+        audio_play_sound(snd_menumove, 50, 0);
+    }
+    if (right_p())
+    {
+        mm_gb_kb_x = (mm_gb_kb_x + 1) mod _row_len;
+        audio_play_sound(snd_menumove, 50, 0);
+    }
+
+    var _submit_search = keyboard_check_pressed(vk_enter);
+    var _gp_back = false;
+    if (instance_exists(obj_gamecontroller))
+    {
+        var _gpk = obj_gamecontroller.gamepad_id;
+        if (gamepad_button_check_pressed(_gpk, gp_start)) _submit_search = true;
+        if (gamepad_button_check_pressed(_gpk, gp_face3)) _gp_back = true;
+    }
+
+    if (_gp_back && string_length(mm_gb_query) > 0)
+    {
+        mm_gb_query = string_copy(mm_gb_query, 1, string_length(mm_gb_query) - 1);
+        audio_play_sound(snd_menumove, 50, 0);
+    }
+    else if (button1_p())
+    {
+        if (mm_gb_kb_y < 4)
+        {
+            var _key = mm_gb_kb_rows[mm_gb_kb_y][mm_gb_kb_x];
+            if (_key == ""<"")
+            {
+                if (string_length(mm_gb_query) > 0)
+                    mm_gb_query = string_copy(mm_gb_query, 1, string_length(mm_gb_query) - 1);
+            }
+            else if (string_length(mm_gb_query) < 28)
+            {
+                mm_gb_query += string_lower(_key);
+            }
+            audio_play_sound(snd_select, 50, 0);
+        }
+        else
+        {
+            if (mm_gb_kb_x == 0)
+            {
+                audio_play_sound(snd_swing, 50, 0);
+                mm_state = ""gb_browse"";
+            }
+            else if (mm_gb_kb_x == 1)
+            {
+                mm_gb_query = """";
+                audio_play_sound(snd_menumove, 50, 0);
+            }
+            else if (mm_gb_kb_x == 2)
+            {
+                _submit_search = true;
+            }
+        }
+    }
+    else if (_cancel)
+    {
+        audio_play_sound(snd_swing, 50, 0);
+        mm_state = ""gb_browse"";
+    }
+
+    if (_submit_search)
+    {
+        audio_play_sound(snd_select, 50, 0);
+        mm_gb_page = 1;
+        var _gfs = file_text_open_write(""gb_cmd.txt"");
+        file_text_write_string(_gfs, ""list|1|"" + mm_gb_sort + ""|"" + mm_gb_query);
+        file_text_close(_gfs);
+        mm_gb_op = ""list"";
+        mm_gb_status = _is_de ? ""Suche auf GameBanana..."" : ""Searching GameBanana..."";
+        mm_gb_timer = 0;
+        mm_state = ""gb_wait"";
+    }
+}
+else if (mm_state == ""gb_preview"")
+{
+    if ((button1_p() || keyboard_check_pressed(vk_space) || keyboard_check_pressed(vk_enter)) && mm_gb_prev_compat_ok)
+    {
+        audio_play_sound(snd_select, 50, 0);
+        if (mm_gb_prev_spr >= 0) { sprite_delete(mm_gb_prev_spr); mm_gb_prev_spr = -1; }
+        var _gfd = file_text_open_write(""gb_cmd.txt"");
+        file_text_write_string(_gfd, ""download|"" + string(mm_gb_prev_id));
+        file_text_close(_gfd);
+        mm_gb_op = ""download"";
+        mm_gb_status = _is_de ? ""Lade Mod herunter & installiere..."" : ""Downloading & installing mod..."";
+        mm_gb_timer = 0;
+        mm_state = ""gb_wait"";
+    }
+    else if (_cancel)
+    {
+        audio_play_sound(snd_swing, 50, 0);
+        if (mm_gb_prev_spr >= 0) { sprite_delete(mm_gb_prev_spr); mm_gb_prev_spr = -1; }
+        mm_state = ""gb_browse"";
+    }
+}
+else if (mm_state == ""gb_dl_result"")
+{
+    if (button1_p() || button2_p() || _cancel || keyboard_check_pressed(vk_space) || keyboard_check_pressed(vk_enter))
+    {
+        audio_play_sound(snd_swing, 50, 0);
+        mm_state = ""gb_browse"";
     }
 }
 else if (mm_state == ""credits"")
@@ -1396,78 +1920,92 @@ else if (mm_state == ""settings"")
     draw_text(_cx, _gh * 0.165, _is_de ? ""EINSTELLUNGEN"" : ""SETTINGS"");
 
     var _barw = 236;
-    var _s_y = _gh * 0.23;
-    var _s_step = 42;
+    var _s_y = _gh * 0.21;
+    var _s_step = 36;
 
-    // Category 0: Grafik & Performance (when Thesi unlocked) OR Grafik & Framerate
-    var _y0 = _s_y;
+    // Category 0: Zusammen spielen (Multiplayer)
+    var _ymp = _s_y;
     if (mm_sidx == 0)
     {
         draw_set_color(c_yellow);
-        draw_rectangle(_cx - _barw, _y0 - 4, _cx + _barw, _y0 + 36, true);
-        mm_draw_soul(_cx - _barw + 12, _y0 + 12);
+        draw_rectangle(_cx - _barw, _ymp - 3, _cx + _barw, _ymp + 31, true);
+        mm_draw_soul(_cx - _barw + 12, _ymp + 10);
+    }
+    else draw_set_color(c_white);
+    draw_text(_cx, _ymp, _is_de ? (""Zusammen spielen (Multiplayer):  "" + (mm_mp_enabled ? ""[AN]"" : ""[AUS]"")) : (""Play Together (Multiplayer):  "" + (mm_mp_enabled ? ""[ON]"" : ""[OFF]"")));
+    draw_set_color(mm_mp_enabled ? c_lime : c_dkgray);
+    draw_text_transformed(_cx, _ymp + 16, _is_de ? ""Online-Koop (Kap. 1-5, F9 im Spiel)"" : ""Online co-op (Ch. 1-5, F9 in-game)"", 0.68, 0.68, 0);
+
+    var _y_curr = _s_y + _s_step;
+
+    // Category 1: Grafik & Performance / Framerate
+    if (mm_sidx == 1)
+    {
+        draw_set_color(c_yellow);
+        draw_rectangle(_cx - _barw, _y_curr - 3, _cx + _barw, _y_curr + 31, true);
+        mm_draw_soul(_cx - _barw + 12, _y_curr + 10);
     }
     else draw_set_color(c_white);
 
     var _cat0_title = mm_thesi_unlocked ? (_is_de ? ""Grafik & Performance  >"" : ""Graphics & Performance  >"") : (_is_de ? ""Grafik & Framerate  >"" : ""Graphics & Framerate  >"");
-    draw_text(_cx, _y0, _cat0_title);
+    draw_text(_cx, _y_curr, _cat0_title);
     draw_set_color(c_silver);
     var _cat0_sub = mm_thesi_unlocked ? (_is_de ? ""Lossless Scaling, Thesi-Kris & Grafik-Optionen"" : ""Lossless Scaling, Thesi Kris & graphics options"") : (_is_de ? ""Lossless Scaling (60-240 FPS), Framerate & Grafik"" : ""Lossless Scaling (60-240 FPS), framerate & graphics"");
-    draw_text_transformed(_cx, _y0 + 18, _cat0_sub, 0.7, 0.7, 0);
+    draw_text_transformed(_cx, _y_curr + 16, _cat0_sub, 0.68, 0.68, 0);
 
-    var _y_curr = _s_y + _s_step;
+    _y_curr += _s_step;
 
-    // Category 1: Sprache & Text
-    if (mm_sidx == 1)
+    // Category 2: Sprache & Text
+    if (mm_sidx == 2)
     {
         draw_set_color(c_yellow);
-        draw_rectangle(_cx - _barw, _y_curr - 4, _cx + _barw, _y_curr + 36, true);
-        mm_draw_soul(_cx - _barw + 12, _y_curr + 12);
+        draw_rectangle(_cx - _barw, _y_curr - 3, _cx + _barw, _y_curr + 31, true);
+        mm_draw_soul(_cx - _barw + 12, _y_curr + 10);
     }
     else draw_set_color(c_white);
     draw_text(_cx, _y_curr, _is_de ? ""Sprache & Text  >"" : ""Language & Text  >"");
     draw_set_color(c_silver);
-    draw_text_transformed(_cx, _y_curr + 18, _is_de ? ""Deutsch-Patch & Menue-Sprache"" : ""German patch & menu language"", 0.7, 0.7, 0);
+    draw_text_transformed(_cx, _y_curr + 16, _is_de ? ""Deutsch-Patch & Menue-Sprache"" : ""German patch & menu language"", 0.68, 0.68, 0);
     _y_curr += _s_step;
 
-    // Category 2: Mod-Verwaltung & Updates
-    if (mm_sidx == 2)
-    {
-        draw_set_color(c_yellow);
-        draw_rectangle(_cx - _barw, _y_curr - 4, _cx + _barw, _y_curr + 36, true);
-        mm_draw_soul(_cx - _barw + 12, _y_curr + 12);
-    }
-    else draw_set_color(c_white);
-    draw_text(_cx, _y_curr, _is_de ? ""Mod-Verwaltung & Updates  >"" : ""Mods & Updates  >"");
-    draw_set_color(c_silver);
-    draw_text_transformed(_cx, _y_curr + 18, _is_de ? ""Lossless Scaling suchen, Updates & Auto-Import"" : ""Scan Lossless Scaling, updates & auto-import"", 0.7, 0.7, 0);
-    _y_curr += _s_step;
-
-    // Category 3: Credits & Danksagung
+    // Category 3: Mod-Verwaltung & Downloads
     if (mm_sidx == 3)
     {
         draw_set_color(c_yellow);
-        draw_rectangle(_cx - _barw, _y_curr - 4, _cx + _barw, _y_curr + 36, true);
-        mm_draw_soul(_cx - _barw + 12, _y_curr + 12);
+        draw_rectangle(_cx - _barw, _y_curr - 3, _cx + _barw, _y_curr + 31, true);
+        mm_draw_soul(_cx - _barw + 12, _y_curr + 10);
+    }
+    else draw_set_color(c_white);
+    draw_text(_cx, _y_curr, _is_de ? ""Mod-Verwaltung & Downloads  >"" : ""Mods & Downloads  >"");
+    draw_set_color(c_silver);
+    draw_text_transformed(_cx, _y_curr + 16, _is_de ? ""Mods herunterladen, Updates, LSS & Auto-Import"" : ""Download mods, updates, LSS & auto-import"", 0.68, 0.68, 0);
+    _y_curr += _s_step;
+
+    // Category 4: Credits & Danksagung
+    if (mm_sidx == 4)
+    {
+        draw_set_color(c_yellow);
+        draw_rectangle(_cx - _barw, _y_curr - 3, _cx + _barw, _y_curr + 31, true);
+        mm_draw_soul(_cx - _barw + 12, _y_curr + 10);
     }
     else draw_set_color(c_white);
     draw_text(_cx, _y_curr, _is_de ? ""Credits & Danksagung  >"" : ""Credits & Contributors  >"");
     draw_set_color(c_silver);
-    draw_text_transformed(_cx, _y_curr + 18, _is_de ? ""Mitwirkende, Team & Danksagung ansehen"" : ""View creators, team and contributors"", 0.7, 0.7, 0);
+    draw_text_transformed(_cx, _y_curr + 16, _is_de ? ""Mitwirkende, Team & Danksagung ansehen"" : ""View creators, team and contributors"", 0.68, 0.68, 0);
     _y_curr += _s_step + 4;
 
-    // Category 4: Zurueck zum Menue
-    if (mm_sidx == 4)
+    // Category 5: Zurueck zum Menue
+    if (mm_sidx == 5)
     {
         draw_set_color(c_yellow);
-        draw_rectangle(_cx - _barw, _y_curr - 4, _cx + _barw, _y_curr + 26, true);
-        mm_draw_soul(_cx - _barw + 12, _y_curr + 7);
+        draw_rectangle(_cx - _barw, _y_curr - 3, _cx + _barw, _y_curr + 24, true);
+        mm_draw_soul(_cx - _barw + 12, _y_curr + 6);
     }
     else draw_set_color(c_white);
-    draw_text(_cx, _y_curr + 2, _is_de ? ""< Zurueck zum Hauptmenue"" : ""< Back to Main Menu"");
+    draw_text(_cx, _y_curr + 1, _is_de ? ""< Zurueck zum Hauptmenue"" : ""< Back to Main Menu"");
 
     draw_set_color(c_white);
-    _draw_bar2(_cx, _gh * 0.855, ""[Z] "", _spr_confirm, _is_de ? ""Kategorie oeffnen"" : ""Open Category"", ""[X] "", _spr_back, _is_de ? ""Zurueck"" : ""Back"");
+    _draw_bar2(_cx, _gh * 0.855, ""[Z] "", _spr_confirm, _is_de ? ""Oeffnen / Umschalten"" : ""Open / Toggle"", ""[X] "", _spr_back, _is_de ? ""Zurueck"" : ""Back"");
 }
 else if (mm_state == ""settings_gfx"")
 {
@@ -1654,74 +2192,87 @@ else if (mm_state == ""settings_lang"")
 }
 else if (mm_state == ""settings_mods"")
 {
-    draw_text(_cx, _gh * 0.165, _is_de ? ""MOD-VERWALTUNG & UPDATES"" : ""MODS & UPDATES"");
+    draw_text(_cx, _gh * 0.165, _is_de ? ""MOD-VERWALTUNG & DOWNLOADS"" : ""MODS & DOWNLOADS"");
 
     var _barw = 236;
-    var _s_y = _gh * 0.22;
-    var _s_step = 42;
+    var _s_y = _gh * 0.21;
+    var _s_step = 36;
 
-    // Item 0: Mod-Updates pruefen
+    // Item 0: GameBanana Mod Browser
     var _y0 = _s_y;
     if (mm_sub_idx == 0)
     {
         draw_set_color(c_yellow);
-        draw_rectangle(_cx - _barw, _y0 - 4, _cx + _barw, _y0 + 36, true);
-        mm_draw_soul(_cx - _barw + 12, _y0 + 12);
+        draw_rectangle(_cx - _barw, _y0 - 3, _cx + _barw, _y0 + 31, true);
+        mm_draw_soul(_cx - _barw + 12, _y0 + 10);
     }
     else draw_set_color(c_white);
-    draw_text(_cx, _y0, _is_de ? ""Auf Mod-Updates pruefen  >"" : ""Check for Mod Updates  >"");
-    draw_set_color(c_aqua);
-    draw_text_transformed(_cx, _y0 + 18, _is_de ? ""Installierte Mods ueber GameBanana abfragen"" : ""Check installed mods via GameBanana"", 0.7, 0.7, 0);
+    draw_text(_cx, _y0, _is_de ? ""Mods herunterladen (GameBanana)  >"" : ""Download Mods (GameBanana)  >"");
+    draw_set_color(c_lime);
+    draw_text_transformed(_cx, _y0 + 16, _is_de ? ""Suchen, Vorschau ansehen & direkt installieren"" : ""Search, preview & install mods directly"", 0.68, 0.68, 0);
 
-    // Item 1: Auto-Import Ordner verarbeiten
+    // Item 1: Mod-Updates pruefen
     var _y1 = _s_y + _s_step;
     if (mm_sub_idx == 1)
     {
         draw_set_color(c_yellow);
-        draw_rectangle(_cx - _barw, _y1 - 4, _cx + _barw, _y1 + 36, true);
-        mm_draw_soul(_cx - _barw + 12, _y1 + 12);
+        draw_rectangle(_cx - _barw, _y1 - 3, _cx + _barw, _y1 + 31, true);
+        mm_draw_soul(_cx - _barw + 12, _y1 + 10);
     }
     else draw_set_color(c_white);
-    draw_text(_cx, _y1, _is_de ? ""Auto-Import Ordner verarbeiten  >"" : ""Process Auto-Import Folder  >"");
+    draw_text(_cx, _y1, _is_de ? ""Auf Mod-Updates pruefen  >"" : ""Check for Mod Updates  >"");
     draw_set_color(c_aqua);
-    draw_text_transformed(_cx, _y1 + 18, _is_de ? ""Archive aus 'mods\_import' jetzt installieren"" : ""Install archives from 'mods\_import' now"", 0.7, 0.7, 0);
+    draw_text_transformed(_cx, _y1 + 16, _is_de ? ""Installierte Mods ueber GameBanana abfragen"" : ""Check installed mods via GameBanana"", 0.68, 0.68, 0);
 
-    // Item 2: Nach Lossless Scaling suchen
+    // Item 2: Auto-Import Ordner verarbeiten
     var _y2 = _s_y + _s_step * 2;
     if (mm_sub_idx == 2)
     {
         draw_set_color(c_yellow);
-        draw_rectangle(_cx - _barw, _y2 - 4, _cx + _barw, _y2 + 36, true);
-        mm_draw_soul(_cx - _barw + 12, _y2 + 12);
+        draw_rectangle(_cx - _barw, _y2 - 3, _cx + _barw, _y2 + 31, true);
+        mm_draw_soul(_cx - _barw + 12, _y2 + 10);
     }
     else draw_set_color(c_white);
-    draw_text(_cx, _y2, _is_de ? ""Nach Lossless Scaling suchen  >"" : ""Scan for Lossless Scaling  >"");
+    draw_text(_cx, _y2, _is_de ? ""Auto-Import Ordner verarbeiten  >"" : ""Process Auto-Import Folder  >"");
     draw_set_color(c_aqua);
-    draw_text_transformed(_cx, _y2 + 18, _is_de ? ""Steam-Installation pruefen & DELTARUNE-Profil einrichten"" : ""Verify Steam install & configure DELTARUNE profile"", 0.7, 0.7, 0);
+    draw_text_transformed(_cx, _y2 + 16, _is_de ? ""Archive aus 'mods\_import' jetzt installieren"" : ""Install archives from 'mods\_import' now"", 0.68, 0.68, 0);
 
-    // Item 3: Selector Auto-Update
+    // Item 3: Nach Lossless Scaling suchen
     var _y3 = _s_y + _s_step * 3;
     if (mm_sub_idx == 3)
     {
         draw_set_color(c_yellow);
-        draw_rectangle(_cx - _barw, _y3 - 4, _cx + _barw, _y3 + 36, true);
-        mm_draw_soul(_cx - _barw + 12, _y3 + 12);
+        draw_rectangle(_cx - _barw, _y3 - 3, _cx + _barw, _y3 + 31, true);
+        mm_draw_soul(_cx - _barw + 12, _y3 + 10);
     }
     else draw_set_color(c_white);
-    draw_text(_cx, _y3, _is_de ? (""Selector Auto-Update:  "" + (mm_autoupdate ? ""[AKTIV]"" : ""[AUS]"")) : (""Selector Auto-Update:  "" + (mm_autoupdate ? ""[ON]"" : ""[OFF]"")));
-    draw_set_color(mm_autoupdate ? c_lime : c_dkgray);
-    draw_text_transformed(_cx, _y3 + 18, _is_de ? ""Automatisch nach neuen Versionen suchen"" : ""Automatically check for new versions on GitHub"", 0.7, 0.7, 0);
+    draw_text(_cx, _y3, _is_de ? ""Nach Lossless Scaling suchen  >"" : ""Scan for Lossless Scaling  >"");
+    draw_set_color(c_aqua);
+    draw_text_transformed(_cx, _y3 + 16, _is_de ? ""Steam-Installation pruefen & DELTARUNE-Profil einrichten"" : ""Verify Steam install & configure DELTARUNE profile"", 0.68, 0.68, 0);
 
-    // Item 4: Zurueck
-    var _y4 = _s_y + _s_step * 4 + 6;
+    // Item 4: Selector Auto-Update
+    var _y4 = _s_y + _s_step * 4;
     if (mm_sub_idx == 4)
     {
         draw_set_color(c_yellow);
-        draw_rectangle(_cx - _barw, _y4 - 4, _cx + _barw, _y4 + 26, true);
-        mm_draw_soul(_cx - _barw + 12, _y4 + 7);
+        draw_rectangle(_cx - _barw, _y4 - 3, _cx + _barw, _y4 + 31, true);
+        mm_draw_soul(_cx - _barw + 12, _y4 + 10);
     }
     else draw_set_color(c_white);
-    draw_text(_cx, _y4 + 2, _is_de ? ""< Zurueck zu Einstellungen"" : ""< Back to Settings"");
+    draw_text(_cx, _y4, _is_de ? (""Selector Auto-Update:  "" + (mm_autoupdate ? ""[AKTIV]"" : ""[AUS]"")) : (""Selector Auto-Update:  "" + (mm_autoupdate ? ""[ON]"" : ""[OFF]"")));
+    draw_set_color(mm_autoupdate ? c_lime : c_dkgray);
+    draw_text_transformed(_cx, _y4 + 16, _is_de ? ""Automatisch nach neuen Versionen suchen"" : ""Automatically check for new versions on GitHub"", 0.68, 0.68, 0);
+
+    // Item 5: Zurueck
+    var _y5 = _s_y + _s_step * 5 + 4;
+    if (mm_sub_idx == 5)
+    {
+        draw_set_color(c_yellow);
+        draw_rectangle(_cx - _barw, _y5 - 3, _cx + _barw, _y5 + 24, true);
+        mm_draw_soul(_cx - _barw + 12, _y5 + 6);
+    }
+    else draw_set_color(c_white);
+    draw_text(_cx, _y5 + 1, _is_de ? ""< Zurueck zu Einstellungen"" : ""< Back to Settings"");
 
     draw_set_color(c_white);
     _draw_bar2(_cx, _gh * 0.855, ""[Z] "", _spr_confirm, _is_de ? ""Auswaehlen / Umschalten"" : ""Select / Toggle"", ""[X] "", _spr_back, _is_de ? ""Zurueck"" : ""Back"");
@@ -1757,6 +2308,172 @@ else if (mm_state == ""modtools_result"")
 
     draw_set_color(c_white);
     _draw_bar2(_cx, _gh * 0.855, ""[Z] "", _spr_confirm, _is_de ? ""oder"" : ""or"", ""[X] "", _spr_back, _is_de ? ""Zurueck"" : ""Back"");
+}
+else if (mm_state == ""gb_wait"")
+{
+    draw_text(_cx, _gh * 0.165, ""GAMEBANANA"");
+    var _gdots = """";
+    var _gdcount = (mm_gb_timer div 15) mod 4;
+    for (var _gdi = 0; _gdi < _gdcount; _gdi++) _gdots += ""."";
+    draw_set_color(c_yellow);
+    draw_text(_cx, _gh * 0.42, mm_gb_status + _gdots);
+    draw_set_color(c_silver);
+    draw_text_transformed(_cx, _gh * 0.50, _is_de ? ""(Bitte einen Moment Geduld...)"" : ""(Please wait a moment...)"", 0.8, 0.8, 0);
+}
+else if (mm_state == ""gb_browse"")
+{
+    draw_text(_cx, _gh * 0.16, ""GAMEBANANA MODS"");
+    var _sort_lbl = (mm_gb_sort == ""top"") ? (_is_de ? ""Beliebt"" : ""Top"") : (_is_de ? ""Neueste"" : ""Newest"");
+    var _q_lbl = (mm_gb_query != """") ? (""  |  Suche: '"" + mm_gb_query + ""'"") : """";
+    draw_set_color(c_aqua);
+    draw_text_transformed(_cx, _gh * 0.205, (_is_de ? ""Seite "" : ""Page "") + string(mm_gb_page) + ""  |  "" + _sort_lbl + _q_lbl, 0.72, 0.72, 0);
+
+    var _nitems = array_length(mm_gb_items);
+    var _rowtop = _gh * 0.255;
+    var _rowh = 31;
+    var _barw = 248;
+    for (var _gi = 0; _gi < _nitems; _gi++)
+    {
+        var _it = mm_gb_items[_gi];
+        var _yy = _rowtop + (_gi * _rowh);
+        if (_gi == mm_gb_idx)
+        {
+            draw_set_color(c_yellow);
+            draw_rectangle(_cx - _barw, _yy - 2, _cx + _barw, _yy + 25, true);
+            mm_draw_soul(_cx - _barw + 10, _yy + 7);
+        }
+        else draw_set_color(c_white);
+
+        draw_set_halign(fa_left);
+        draw_text_transformed(_cx - _barw + 28, _yy + 1, _it.name, 0.82, 0.82, 0);
+
+        draw_set_halign(fa_right);
+        if (_it.mod_id > 0)
+        {
+            draw_set_color(_it.has_files ? c_lime : c_red);
+            var _tag = _it.has_files ? (""[OK] +"" + _it.likes) : (_is_de ? ""[Keine Datei]"" : ""[No File]"");
+            draw_text_transformed(_cx + _barw - 10, _yy + 3, _tag, 0.72, 0.72, 0);
+        }
+    }
+    draw_set_halign(fa_center);
+
+    draw_set_color(c_yellow);
+    draw_text_transformed(_cx, _gh * 0.815, _is_de ? ""[<]/[>] Seite   |   [Y/S] Suchen   |   [X/Tab] Sortieren"" : ""[<]/[>] Page   |   [Y/S] Search   |   [X/Tab] Sort"", 0.72, 0.72, 0);
+    draw_set_color(c_white);
+    _draw_bar2(_cx, _gh * 0.855, ""[Z] "", _spr_confirm, _is_de ? ""Vorschau"" : ""Preview"", ""[X] "", _spr_back, _is_de ? ""Zurueck"" : ""Back"");
+}
+else if (mm_state == ""gb_search"")
+{
+    draw_text(_cx, _gh * 0.165, _is_de ? ""MODS SUCHEN"" : ""SEARCH MODS"");
+
+    draw_set_color(c_yellow);
+    draw_rectangle(_cx - 210, _gh * 0.22, _cx + 210, _gh * 0.29, true);
+    draw_set_color(c_white);
+    var _qdisp = mm_gb_query + (((floor(current_time / 400) mod 2) == 0) ? ""_"" : """");
+    draw_text(_cx, _gh * 0.235, _qdisp);
+
+    var _kx0 = _cx - 190;
+    var _ky0 = _gh * 0.34;
+    var _kw  = 38;
+    var _kh  = 36;
+    for (var _ry2 = 0; _ry2 < 4; _ry2++)
+    {
+        for (var _rx2 = 0; _rx2 < 10; _rx2++)
+        {
+            var _kx = _kx0 + (_rx2 * _kw) + 18;
+            var _ky = _ky0 + (_ry2 * _kh);
+            var _kchar = mm_gb_kb_rows[_ry2][_rx2];
+            var _kdisp = (_kchar == "" "") ? ""_"" : _kchar;
+            if (mm_gb_kb_y == _ry2 && mm_gb_kb_x == _rx2)
+            {
+                draw_set_color(c_yellow);
+                draw_rectangle(_kx - 15, _ky - 4, _kx + 15, _ky + 22, true);
+            }
+            else draw_set_color(c_white);
+            draw_text(_kx, _ky, _kdisp);
+        }
+    }
+
+    // Row 4: Action buttons
+    var _act_y = _ky0 + (4 * _kh) + 6;
+    var _act_labels = _is_de ? [""< Abbruch"", ""Leeren"", ""SUCHEN!""] : [""< Cancel"", ""Clear"", ""SEARCH!""];
+    for (var _ax = 0; _ax < 3; _ax++)
+    {
+        var _abx = _cx - 130 + (_ax * 130);
+        if (mm_gb_kb_y == 4 && mm_gb_kb_x == _ax)
+        {
+            draw_set_color(c_yellow);
+            draw_rectangle(_abx - 56, _act_y - 4, _abx + 56, _act_y + 24, true);
+        }
+        else draw_set_color((_ax == 2) ? c_lime : c_silver);
+        draw_text(_abx, _act_y, _act_labels[_ax]);
+    }
+
+    draw_set_color(c_white);
+    _draw_bar2(_cx, _gh * 0.855, ""[Z] "", _spr_confirm, _is_de ? ""Tippen / OK"" : ""Type / OK"", ""[X] "", _spr_back, _is_de ? ""Zurueck"" : ""Back"");
+}
+else if (mm_state == ""gb_preview"")
+{
+    draw_text(_cx, _gh * 0.16, _is_de ? ""MOD-VORSCHAU"" : ""MOD PREVIEW"");
+
+    // Title
+    draw_set_color(c_yellow);
+    draw_text(_cx, _gh * 0.21, mm_gb_prev_name);
+
+    // Thumbnail on the right if available
+    var _txt_cx = _cx;
+    if (mm_gb_prev_spr >= 0)
+    {
+        _txt_cx = _cx - 85;
+        var _img_x = _cx + 85;
+        var _img_y = _gh * 0.28;
+        var _sw = sprite_get_width(mm_gb_prev_spr);
+        var _sh = sprite_get_height(mm_gb_prev_spr);
+        var _sc = min(155 / max(1, _sw), 115 / max(1, _sh));
+        draw_set_color(c_white);
+        draw_rectangle(_img_x - 2, _img_y - 2, _img_x + (_sw * _sc) + 2, _img_y + (_sh * _sc) + 2, true);
+        draw_sprite_ext(mm_gb_prev_spr, 0, _img_x, _img_y, _sc, _sc, 0, c_white, 1);
+    }
+
+    draw_set_color(c_silver);
+    draw_text_transformed(_txt_cx, _gh * 0.275, mm_gb_prev_meta, 0.72, 0.72, 0);
+    draw_set_color(c_aqua);
+    draw_text_transformed(_txt_cx, _gh * 0.32, mm_gb_prev_stats, 0.72, 0.72, 0);
+
+    // Compatibility & chapter info
+    draw_set_color(mm_gb_prev_compat_ok ? c_lime : c_red);
+    draw_text_transformed(_txt_cx, _gh * 0.375, mm_gb_prev_compat_txt, 0.8, 0.8, 0);
+    draw_set_color(c_white);
+    draw_text_transformed(_txt_cx, _gh * 0.425, mm_gb_prev_chapters, 0.75, 0.75, 0);
+    draw_set_color(c_silver);
+    draw_text_transformed(_txt_cx, _gh * 0.47, mm_gb_prev_file, 0.68, 0.68, 0);
+
+    // Description box
+    draw_set_color(c_dkgray);
+    draw_rectangle(_cx - 240, _gh * 0.56, _cx + 240, _gh * 0.78, true);
+    draw_set_color(c_white);
+    draw_text_transformed(_cx, _gh * 0.585, mm_gb_prev_d1, 0.75, 0.75, 0);
+    draw_text_transformed(_cx, _gh * 0.64,  mm_gb_prev_d2, 0.75, 0.75, 0);
+    draw_text_transformed(_cx, _gh * 0.695, mm_gb_prev_d3, 0.75, 0.75, 0);
+
+    draw_set_color(c_white);
+    if (mm_gb_prev_compat_ok)
+        _draw_bar2(_cx, _gh * 0.855, ""[Z] "", _spr_confirm, _is_de ? ""Herunterladen & Installieren"" : ""Download & Install"", ""[X] "", _spr_back, _is_de ? ""Zurueck"" : ""Back"");
+    else
+        _draw_bar2(_cx, _gh * 0.855, ""[X] "", _spr_back, _is_de ? ""Zurueck"" : ""Back"", """", -1, _is_de ? ""(Nicht kompatibel)"" : ""(Not compatible)"");
+}
+else if (mm_state == ""gb_dl_result"")
+{
+    draw_text(_cx, _gh * 0.165, _is_de ? ""MOD-DOWNLOAD"" : ""MOD DOWNLOAD"");
+    draw_set_color(mm_gb_dl_ok ? c_lime : c_red);
+    draw_rectangle(_cx - 240, _gh * 0.32, _cx + 240, _gh * 0.64, true);
+    draw_text(_cx, _gh * 0.38, mm_gb_dl_t1);
+    draw_set_color(c_white);
+    draw_text_transformed(_cx, _gh * 0.46, mm_gb_dl_t2, 0.85, 0.85, 0);
+    draw_set_color(c_silver);
+    draw_text_transformed(_cx, _gh * 0.54, mm_gb_dl_t3, 0.75, 0.75, 0);
+    draw_set_color(c_white);
+    _draw_bar2(_cx, _gh * 0.855, ""[Z] "", _spr_confirm, _is_de ? ""Weiter"" : ""Continue"", ""[X] "", _spr_back, _is_de ? ""Zurueck"" : ""Back"");
 }
 else if (mm_state == ""credits"")
 {
@@ -2187,6 +2904,28 @@ else
                 _entry_text = _is_de ? ""+ Neues Profil"" : ""+ New Profile"";
         }
         draw_text(_cx, _yy, _entry_text);
+
+        if (!_isprofile && mm_mp_enabled)
+        {
+            var _mp_st = mm_get_mp_compat(_list[_i]);
+            draw_set_halign(fa_right);
+            if (_mp_st == ""ok"")
+            {
+                draw_set_color(c_lime);
+                draw_text_transformed(_cx + _barw - 8, _yy + 3, ""[MP: OK]"", 0.68, 0.68, 0);
+            }
+            else if (_mp_st == ""no"")
+            {
+                draw_set_color(c_red);
+                draw_text_transformed(_cx + _barw - 8, _yy + 3, _is_de ? ""[MP: Inkomp.]"" : ""[MP: Incomp.]"", 0.68, 0.68, 0);
+            }
+            else
+            {
+                draw_set_color(c_silver);
+                draw_text_transformed(_cx + _barw - 8, _yy + 3, ""[MP: ?]"", 0.68, 0.68, 0);
+            }
+            draw_set_halign(fa_center);
+        }
     }
 
     // Scroll arrows when there are more entries above/below the window.
@@ -2201,6 +2940,8 @@ else
 
     if (_isprofile && (_sel > 0) && (_sel < _total - 1))
         _draw_bar3(_cx, _gh * 0.855, ""[Z] "", _spr_confirm, _is_de ? ""Bestaetigen"" : ""Confirm"", ""[Entf] "", _spr_delete, _is_de ? ""Loeschen"" : ""Delete"", ""[X] "", _spr_back, _is_de ? ""Zurueck"" : ""Back"");
+    else if (!_isprofile && mm_mp_enabled && (_sel > 0))
+        _draw_bar3(_cx, _gh * 0.855, ""[Z] "", _spr_confirm, _is_de ? ""Bestaetigen"" : ""Confirm"", ""[T] "", _spr_toggle, _is_de ? ""MP pruefen"" : ""Check MP"", ""[X] "", _spr_back, _is_de ? ""Zurueck"" : ""Back"");
     else
         _draw_bar2(_cx, _gh * 0.855, ""[Z] "", _spr_confirm, _is_de ? ""Bestaetigen"" : ""Confirm"", ""[X] "", _spr_back, _is_de ? ""Zurueck"" : ""Back"");
 
@@ -2208,7 +2949,8 @@ else
     {
         var _fps_label = (mm_fps_mode == ""lossless"") ? (""LSFG "" + mm_lsfg_fps + ((mm_lsfg_mode == ""performance"") ? "" Perf"" : """")) : ((mm_fps_mode == ""engine"") ? ""60 FPS"" : ""30 FPS"");
         draw_set_color(c_yellow);
-        var _foot_tail = _is_de ? ("" Einstellungen   |   FPS: ["" + _fps_label + ""]"" + (mm_thesi_unlocked ? (""   Thesi: "" + (mm_thesi_overlay ? ""[AN]"" : ""[AUS]"")) : """") + ""   Deutsch: "" + (mm_german_patch ? ""[AN]"" : ""[AUS]"")) : ("" Settings   |   FPS: ["" + _fps_label + ""]"" + (mm_thesi_unlocked ? (""   Thesi: "" + (mm_thesi_overlay ? ""[ON]"" : ""[OFF]"")) : """") + ""   German: "" + (mm_german_patch ? ""[ON]"" : ""[OFF]""));
+        var _mp_tag = mm_mp_enabled ? (_is_de ? ""  MP: [AN]"" : ""  MP: [ON]"") : (_is_de ? ""  MP: [AUS]"" : ""  MP: [OFF]"");
+        var _foot_tail = _is_de ? ("" Einst. | "" + _fps_label + _mp_tag + (mm_thesi_unlocked ? ("" | Thesi: "" + (mm_thesi_overlay ? ""AN"" : ""AUS"")) : """") + "" | DE: "" + (mm_german_patch ? ""AN"" : ""AUS"")) : ("" Settings | "" + _fps_label + _mp_tag + (mm_thesi_unlocked ? ("" | Thesi: "" + (mm_thesi_overlay ? ""ON"" : ""OFF"")) : """") + "" | DE: "" + (mm_german_patch ? ""ON"" : ""OFF""));
         var _foot_w = string_width(""[C] "") + ((_spr_settings >= 0) ? (sprite_get_width(_spr_settings) + 4) : 0) + string_width(_foot_tail);
         var _foot_x = _cx - _foot_w * 0.5;
         draw_set_halign(fa_left);

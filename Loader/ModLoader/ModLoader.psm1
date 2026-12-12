@@ -137,6 +137,12 @@ function Get-ModLoaderConfig {
         ModsImportDir          = Join-Path $GameDir "mods\_import"
         ModsImportProcessedDir = Join-Path $GameDir "mods\_import\_processed"
         ModUpdatesPath         = Join-Path $signal "mod_updates.txt"
+        # --- Online Multiplayer (AeEn123AI/deltarune-multiplayer) -------------
+        MultiplayerPath        = Join-Path $signal "multiplayer.txt"
+        MpCompatPath           = Join-Path $signal "mp_compat.txt"
+        MpCacheDir             = Join-Path $GameDir "_mpcache"
+        MpToolsDir             = Join-Path (Join-Path $GameDir "_tools") "DeltaruneMultiplayer"
+        MpUrl                  = "https://github.com/AeEn123AI/deltarune-multiplayer/releases/download/v0.2.1/DeltaruneMultiplayer-windows.zip"
     }
 }
 
@@ -403,9 +409,9 @@ function Apply-Mod {
 
 function Clear-Signals {
     param([Parameter(Mandatory)]$cfg)
-    foreach ($n in "mod_request.txt","mod_ready.txt","profile_cmd.txt","profile_ready.txt","mod_tools_cmd.txt","mod_tools_ready.txt","mod_tools_result.txt") {
+    foreach ($n in "mod_request.txt","mod_ready.txt","profile_cmd.txt","profile_ready.txt","mod_tools_cmd.txt","mod_tools_ready.txt","mod_tools_result.txt","gb_cmd.txt","gb_ready.txt","gb_list.txt","gb_preview.txt","gb_dl_result.txt","gb_preview.png") {
         $p = Join-Path $cfg.SignalDir $n
-        if (Test-Path $p) { Remove-Item $p -Force }
+        if (Test-Path $p) { Remove-Item $p -Force -ErrorAction SilentlyContinue }
     }
 }
 
@@ -873,7 +879,221 @@ function Set-MenuLangSetting {
     try { [System.IO.File]::WriteAllText($cfg.MenuLangPath, $Lang.ToLower(), $utf8) } catch {}
 }
 
+function Get-MultiplayerSetting {
+    param([Parameter(Mandatory)]$cfg)
+    if (-not (Test-Path $cfg.MultiplayerPath)) { return $false }
+    try {
+        return ((Get-Content -LiteralPath $cfg.MultiplayerPath -Raw).Trim() -eq '1')
+    } catch { return $false }
+}
+
+function Set-MultiplayerSetting {
+    param([Parameter(Mandatory)]$cfg, [bool]$Enabled)
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    try { [System.IO.File]::WriteAllText($cfg.MultiplayerPath, ($(if ($Enabled) { '1' } else { '0' })), $utf8) } catch {}
+}
+
+function Get-MultiplayerPatcher {
+    param([Parameter(Mandatory)]$cfg, [switch]$AllowDownload)
+    $exe = Join-Path $cfg.MpToolsDir "drm-patcher.exe"
+    $mod = Join-Path $cfg.MpToolsDir "mod"
+    if ((Test-Path $exe) -and (Test-Path $mod)) {
+        return @{ Exe = $exe; ModDir = $mod }
+    }
+    if (-not $AllowDownload) { return $null }
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        if (-not (Test-Path $cfg.ToolsDir)) { New-Item -ItemType Directory -Path $cfg.ToolsDir -Force | Out-Null }
+        $zip = Join-Path $cfg.ToolsDir "DeltaruneMultiplayer-windows.zip"
+        $old = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
+        Invoke-WebRequest -Uri $cfg.MpUrl -OutFile $zip -TimeoutSec 120 -UseBasicParsing
+        $ProgressPreference = $old
+        $tmpExtract = Join-Path $cfg.ToolsDir "_mp_extract_tmp"
+        if (Test-Path $tmpExtract) { Remove-Item -LiteralPath $tmpExtract -Recurse -Force }
+        Expand-Archive -LiteralPath $zip -DestinationPath $tmpExtract -Force
+        Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+        $sub = Get-ChildItem -LiteralPath $tmpExtract -Directory | Select-Object -First 1
+        $srcDir = if ($sub -and (Test-Path (Join-Path $sub.FullName "drm-patcher.exe"))) { $sub.FullName } else { $tmpExtract }
+        if (Test-Path $cfg.MpToolsDir) { Remove-Item -LiteralPath $cfg.MpToolsDir -Recurse -Force }
+        New-Item -ItemType Directory -Path $cfg.MpToolsDir -Force | Out-Null
+        Copy-Item -Path "$srcDir\*" -Destination $cfg.MpToolsDir -Recurse -Force
+        Remove-Item -LiteralPath $tmpExtract -Recurse -Force -ErrorAction SilentlyContinue
+        if ((Test-Path $exe) -and (Test-Path $mod)) {
+            return @{ Exe = $exe; ModDir = $mod }
+        }
+    } catch {}
+    return $null
+}
+
+function Write-MpCompatList {
+    param([Parameter(Mandatory)]$cfg)
+    $lines = @()
+    # Vanilla is verified compatible for Chapters 1-5
+    for ($ch = 1; $ch -le 5; $ch++) {
+        $lines += "$ch|Vanilla|ok"
+    }
+    if (Test-Path $cfg.MpCacheDir) {
+        $mods = @(Get-InstalledMods $cfg)
+        foreach ($m in $mods) {
+            if ($m.Chapter -lt 1 -or $m.Chapter -gt 5) { continue }
+            $modKey = $m.Name -replace '[^a-zA-Z0-9_-]', '_'
+            $status = "unknown"
+            $dirs = @(Get-ChildItem -LiteralPath $cfg.MpCacheDir -Directory -Filter "${modKey}*_ch$($m.Chapter)" -ErrorAction SilentlyContinue)
+            foreach ($d in $dirs) {
+                if (Test-Path (Join-Path $d.FullName "data.win")) { $status = "ok"; break }
+                if (Test-Path (Join-Path $d.FullName "incompatible.txt")) { $status = "no" }
+            }
+            $lines += "$($m.Chapter)|$($m.Name)|$status"
+        }
+    }
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($cfg.MpCompatPath, (($lines -join "`n") + "`n"), $utf8)
+}
+
+function Test-MpModCompatibility {
+    param(
+        [Parameter(Mandatory)]$cfg,
+        [Parameter(Mandatory)][int]$Chapter,
+        [string]$ModName = 'Vanilla'
+    )
+    if ($Chapter -lt 1 -or $Chapter -gt 5) { return $false }
+    if ($ModName -eq 'Vanilla' -or $ModName -eq 'vanilla') { return $true }
+    $mod = @(Get-InstalledMods $cfg) | Where-Object { $_.Name -eq $ModName -and $_.Chapter -eq $Chapter } | Select-Object -First 1
+    if (-not $mod) { return $false }
+    $chFolder = "chapter${Chapter}_windows"
+    $srcWin = Join-Path (Join-Path $mod.Path $chFolder) "data.win"
+    if (-not (Test-Path $srcWin)) { return $false }
+
+    $modKey = $mod.Name -replace '[^a-zA-Z0-9_-]', '_'
+    $cacheDir = Join-Path $cfg.MpCacheDir "${modKey}_ch${Chapter}"
+    $cachedWin = Join-Path $cacheDir "data.win"
+    $incompatFile = Join-Path $cacheDir "incompatible.txt"
+    $srcTime = (Get-Item -LiteralPath $srcWin).LastWriteTimeUtc
+
+    if ((Test-Path $cachedWin) -and ((Get-Item -LiteralPath $cachedWin).LastWriteTimeUtc -ge $srcTime)) {
+        Write-MpCompatList $cfg
+        return $true
+    }
+    if ((Test-Path $incompatFile) -and ((Get-Item -LiteralPath $incompatFile).LastWriteTimeUtc -ge $srcTime)) {
+        Write-MpCompatList $cfg
+        return $false
+    }
+
+    $patcher = Get-MultiplayerPatcher $cfg -AllowDownload
+    if (-not $patcher) { return $false }
+    if (-not (Test-Path $cacheDir)) { New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null }
+    $tmpWin = Join-Path $cacheDir "patch_temp.win"
+    if (Test-Path $tmpWin) { Remove-Item -LiteralPath $tmpWin -Force }
+
+    try {
+        & $patcher.Exe $srcWin $tmpWin $patcher.ModDir $Chapter *> $null
+        if ($LASTEXITCODE -eq 0 -and (Test-Path $tmpWin)) {
+            if (Test-Path $incompatFile) { Remove-Item -LiteralPath $incompatFile -Force -ErrorAction SilentlyContinue }
+            Move-Item -LiteralPath $tmpWin -Destination $cachedWin -Force
+            Write-MpCompatList $cfg
+            return $true
+        }
+    } catch {}
+    if (Test-Path $tmpWin) { Remove-Item -LiteralPath $tmpWin -Force -ErrorAction SilentlyContinue }
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($incompatFile, "incompatible", $utf8)
+    Write-MpCompatList $cfg
+    return $false
+}
+
+function Apply-MultiplayerPatch {
+    param(
+        [Parameter(Mandatory)]$cfg,
+        [Parameter(Mandatory)][int]$Chapter,
+        [Parameter(Mandatory)][string]$ModName = 'vanilla',
+        [Parameter(Mandatory)][string]$VariantKey
+    )
+    if ($Chapter -lt 1 -or $Chapter -gt 5) { return $false }
+    $chFolder = "chapter${Chapter}_windows"
+    $relWin = "$chFolder\data.win"
+    $liveWin = Join-Path $cfg.GameDir $relWin
+    if (-not (Test-Path $liveWin)) { return $false }
+
+    # Ensure vanilla backup + manifest entry exist so Restore-Vanilla always restores cleanly
+    $manifest = @()
+    if (Test-Path $cfg.ManifestPath) {
+        try {
+            $parsed = Get-Content -LiteralPath $cfg.ManifestPath -Raw | ConvertFrom-Json
+            if ($parsed) { $manifest = @($parsed) }
+        } catch { $manifest = @() }
+    }
+    if (-not ($manifest | Where-Object { $_.path -eq $relWin })) {
+        $existed = Backup-FileIfNeeded $cfg $relWin
+        $manifest += [pscustomobject]@{ path = $relWin; existedInVanilla = $existed }
+        $manifest | ConvertTo-Json -Depth 5 | Set-Content -Path $cfg.ManifestPath -Encoding utf8
+    }
+
+    if (-not (Test-Path $cfg.MpCacheDir)) { New-Item -ItemType Directory -Path $cfg.MpCacheDir -Force | Out-Null }
+    $cacheDir = Join-Path $cfg.MpCacheDir "${VariantKey}_ch${Chapter}"
+    $cachedWin = Join-Path $cacheDir "data.win"
+    $incompatFile = Join-Path $cacheDir "incompatible.txt"
+    $liveTime = (Get-Item -LiteralPath $liveWin).LastWriteTimeUtc
+
+    if ((Test-Path $cachedWin) -and ((Get-Item -LiteralPath $cachedWin).LastWriteTimeUtc -ge $liveTime)) {
+        Copy-Item -LiteralPath $cachedWin -Destination $liveWin -Force
+        Write-MpCompatList $cfg
+        return $true
+    }
+    if ((Test-Path $incompatFile) -and ((Get-Item -LiteralPath $incompatFile).LastWriteTimeUtc -ge $liveTime)) {
+        Write-MpCompatList $cfg
+        return $false
+    }
+
+    $patcher = Get-MultiplayerPatcher $cfg -AllowDownload
+    if (-not $patcher) { return $false }
+    if (-not (Test-Path $cacheDir)) { New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null }
+    $tmpWin = Join-Path $cacheDir "patch_temp.win"
+    if (Test-Path $tmpWin) { Remove-Item -LiteralPath $tmpWin -Force }
+
+    try {
+        & $patcher.Exe $liveWin $tmpWin $patcher.ModDir $Chapter *> $null
+        if ($LASTEXITCODE -eq 0 -and (Test-Path $tmpWin)) {
+            if (Test-Path $incompatFile) { Remove-Item -LiteralPath $incompatFile -Force -ErrorAction SilentlyContinue }
+            Move-Item -LiteralPath $tmpWin -Destination $cachedWin -Force
+            Copy-Item -LiteralPath $cachedWin -Destination $liveWin -Force
+            Write-MpCompatList $cfg
+            return $true
+        }
+    } catch {}
+
+    if (Test-Path $tmpWin) { Remove-Item -LiteralPath $tmpWin -Force -ErrorAction SilentlyContinue }
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($incompatFile, "incompatible", $utf8)
+    Write-MpCompatList $cfg
+    return $false
+}
+
 function Apply-ChapterVariant {
+    param(
+        [Parameter(Mandatory)]$cfg,
+        [Parameter(Mandatory)][int]$Chapter,
+        [string]$ModName = 'vanilla'
+    )
+    _Apply-BaseChapterVariant -cfg $cfg -Chapter $Chapter -ModName $ModName
+    if ($Chapter -le 0) { return }
+    if (Get-MultiplayerSetting $cfg) {
+        $framerateMode = Get-FramerateModeSetting $cfg
+        $fps60Active = ($framerateMode -eq 'engine')
+        $thesiActive = Get-ThesiOverlaySetting $cfg
+        $germanActive = Get-GermanPatchSetting $cfg
+        $baseKey = if ($ModName -eq 'vanilla' -or $ModName -eq 'Vanilla') {
+            if ($fps60Active) { "fps60" } else { "vanilla" }
+        } else {
+            $ModName -replace '[^a-zA-Z0-9_-]', '_'
+        }
+        $variantKey = $baseKey
+        if ($germanActive) { $variantKey += "_de" }
+        if ($thesiActive)  { $variantKey += "_thesi" }
+        $null = Apply-MultiplayerPatch -cfg $cfg -Chapter $Chapter -ModName $ModName -VariantKey $variantKey
+    }
+}
+
+function _Apply-BaseChapterVariant {
     param(
         [Parameter(Mandatory)]$cfg,
         [Parameter(Mandatory)][int]$Chapter,
@@ -1488,6 +1708,205 @@ function Invoke-AutoImportFolder {
     }
 }
 
+function _Sanitize-GbText {
+    param([string]$Text, [int]$MaxLen = 60)
+    if ([string]::IsNullOrWhiteSpace($Text)) { return "" }
+    $clean = ($Text -replace '<[^>]+>', ' ' -replace '&amp;', '&' -replace '&quot;', '"' -replace '&#39;', "'" -replace '&lt;', '<' -replace '&gt;', '>' -replace '[\r\n\t\|]+', ' ' -replace '\s+', ' ').Trim()
+    if ($clean.Length -gt $MaxLen) { return ($clean.Substring(0, $MaxLen - 3) + "...") }
+    return $clean
+}
+
+function Read-GbBrowserCmd {
+    param([Parameter(Mandatory)]$cfg)
+    $p = Join-Path $cfg.SignalDir "gb_cmd.txt"
+    if (-not (Test-Path $p)) { return $null }
+    $line = (Get-Content -LiteralPath $p -Raw -Encoding UTF8).Trim()
+    Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
+    return $line
+}
+
+function Invoke-GbListCommand {
+    param(
+        [Parameter(Mandatory)]$cfg,
+        [int]$Page = 1,
+        [string]$Sort = "top",
+        [string]$Query = ""
+    )
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    if ($Page -lt 1) { $Page = 1 }
+    $perPage = 8
+    $lines = @()
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        if (-not [string]::IsNullOrWhiteSpace($Query)) {
+            $encQ = [System.Uri]::EscapeDataString($Query.Trim())
+            $url = "https://gamebanana.com/apiv11/Util/Search/Results?_sSearchString=$encQ&_idGameRow=6755&_sModelName=Mod&_nPerpage=$perPage&_nPage=$Page"
+        } elseif ($Sort -eq "new") {
+            $url = "https://gamebanana.com/apiv11/Mod/Index?_nPerpage=$perPage&_nPage=$Page&_aFilters[Generic_Game]=6755&_sSort=Generic_Newest"
+        } else {
+            $url = "https://gamebanana.com/apiv11/Mod/Index?_nPerpage=$perPage&_nPage=$Page&_aFilters[Generic_Game]=6755&_sSort=Generic_MostDownloaded"
+        }
+        $res = Invoke-RestMethod -Uri $url -TimeoutSec 15 -ErrorAction Stop
+        $records = @($res._aRecords)
+        $hasNext = if ($records.Count -ge $perPage) { "1" } else { "0" }
+        $lines += "$Page|$hasNext|$($records.Count)"
+        foreach ($r in $records) {
+            $id = $r._idRow
+            $name = _Sanitize-GbText $r._sName 40
+            $author = if ($r._aSubmitter -and $r._aSubmitter._sName) { _Sanitize-GbText $r._aSubmitter._sName 20 } else { "?" }
+            $likes = if ($null -ne $r._nLikeCount) { [string]$r._nLikeCount } else { "0" }
+            $hasFiles = if ($null -ne $r._bHasFiles -and -not $r._bHasFiles) { "0" } else { "1" }
+            $cat = if ($r._aRootCategory -and $r._aRootCategory._sName) { _Sanitize-GbText $r._aRootCategory._sName 18 } else { "Mod" }
+            $lines += "$id|$name|$author|$likes|$hasFiles|$cat"
+        }
+    } catch {
+        $err = _Sanitize-GbText $_.Exception.Message 55
+        $lines = @("$Page|0|0", "0|Fehler: $err|System|0|0|Error")
+    }
+    [System.IO.File]::WriteAllText((Join-Path $cfg.SignalDir "gb_list.txt"), (($lines -join "`r`n") + "`r`n"), $utf8)
+    [System.IO.File]::WriteAllText((Join-Path $cfg.SignalDir "gb_ready.txt"), "list", $utf8)
+}
+
+function Invoke-GbPreviewCommand {
+    param(
+        [Parameter(Mandatory)]$cfg,
+        [Parameter(Mandatory)][int]$ModId
+    )
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    $previewImgPath = Join-Path $cfg.SignalDir "gb_preview.png"
+    if (Test-Path $previewImgPath) { Remove-Item -LiteralPath $previewImgPath -Force -ErrorAction SilentlyContinue }
+    $hasImg = "0"
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $m = Invoke-RestMethod -Uri "https://gamebanana.com/apiv11/Mod/$ModId/ProfilePage" -TimeoutSec 15 -ErrorAction Stop
+        $name = _Sanitize-GbText $m._sName 44
+        $author = if ($m._aSubmitter -and $m._aSubmitter._sName) { _Sanitize-GbText $m._aSubmitter._sName 24 } else { "Unbekannt" }
+        $cat = if ($m._aCategory -and $m._aCategory._sName) { _Sanitize-GbText $m._aCategory._sName 24 } else { "Mod" }
+        $dl = if ($null -ne $m._nDownloadCount) { [string]$m._nDownloadCount } else { "0" }
+        $likes = if ($null -ne $m._nLikeCount) { [string]$m._nLikeCount } else { "0" }
+
+        # Inspect files for compatibility with Mod-Selector
+        $files = @($m._aFiles)
+        $bestFile = $null
+        foreach ($f in $files) {
+            if ($f._sFile -match '(?i)\.(zip|rar|7z|xdelta)$' -and $f._sFile -notmatch '(?i)deltamod') {
+                $bestFile = $f; break
+            }
+        }
+        if (-not $bestFile) {
+            foreach ($f in $files) {
+                if ($f._sFile -match '(?i)\.(zip|rar|7z|xdelta)$') { $bestFile = $f; break }
+            }
+        }
+
+        $compatOk = "0"
+        $compatText = "INKOMPATIBEL (Keine .zip/.rar/.7z/.xdelta Datei)"
+        $fileInfo = "Keine unterstuetzte Datei gefunden"
+        if ($bestFile) {
+            $compatOk = "1"
+            $ext = [System.IO.Path]::GetExtension($bestFile._sFile).ToUpper().TrimStart('.')
+            $sizeMb = if ($bestFile._nFilesize -ge 1048576) { "$([math]::Round($bestFile._nFilesize / 1048576, 1)) MB" } else { "$([math]::Round($bestFile._nFilesize / 1024, 0)) KB" }
+            $compatText = "KOMPATIBEL ($ext Paket)"
+            $fileInfo = _Sanitize-GbText "$($bestFile._sFile) ($sizeMb)" 50
+        }
+
+        # Detect chapter hints
+        $plainDesc = _Sanitize-GbText $m._sText 400
+        $searchBlob = "$($m._sName) $plainDesc $(if ($bestFile) { $bestFile._sFile } else { '' })"
+        $chMatches = [regex]::Matches($searchBlob, '(?i)(?:chapter|kapitel|ch)\s*([1-5])')
+        $chs = @($chMatches | ForEach-Object { [int]$_.Groups[1].Value } | Sort-Object -Unique)
+        $chapters = if ($chs.Count -gt 0) { "Kapitel " + ($chs -join ", ") } else { "Kapitel: Auto-Erkennung" }
+
+        # Download & convert thumbnail to PNG for GML sprite_add()
+        if ($m._aPreviewMedia -and $m._aPreviewMedia._aImages -and $m._aPreviewMedia._aImages.Count -gt 0) {
+            $imgObj = $m._aPreviewMedia._aImages[0]
+            $imgFile = if ($imgObj._sFile220) { $imgObj._sFile220 } else { $imgObj._sFile }
+            if ($imgObj._sBaseUrl -and $imgFile) {
+                try {
+                    Add-Type -AssemblyName System.Drawing
+                    $bytes = (Invoke-WebRequest -Uri "$($imgObj._sBaseUrl)/$imgFile" -UseBasicParsing -TimeoutSec 10).Content
+                    $ms = New-Object System.IO.MemoryStream(,$bytes)
+                    $img = [System.Drawing.Image]::FromStream($ms)
+                    $img.Save($previewImgPath, [System.Drawing.Imaging.ImageFormat]::Png)
+                    $img.Dispose(); $ms.Dispose()
+                    if (Test-Path $previewImgPath) { $hasImg = "1" }
+                } catch {}
+            }
+        }
+
+        # Wrap description into 3 clean lines
+        $d1 = ""; $d2 = ""; $d3 = ""
+        if ($plainDesc.Length -gt 0) {
+            $d1 = if ($plainDesc.Length -gt 54) { $plainDesc.Substring(0, 54) } else { $plainDesc }
+            if ($plainDesc.Length -gt 54) {
+                $rem = $plainDesc.Substring(54).TrimStart()
+                $d2 = if ($rem.Length -gt 54) { $rem.Substring(0, 54) } else { $rem }
+                if ($rem.Length -gt 54) {
+                    $rem2 = $rem.Substring(54).TrimStart()
+                    $d3 = if ($rem2.Length -gt 54) { $rem2.Substring(0, 51) + "..." } else { $rem2 }
+                }
+            }
+        }
+
+        $out = @(
+            $ModId,
+            $name,
+            "Von: $author  |  Kategorie: $cat",
+            "Downloads: $dl  |  Likes: $likes",
+            $compatOk,
+            $compatText,
+            $chapters,
+            $fileInfo,
+            $hasImg,
+            $d1,
+            $d2,
+            $d3
+        )
+    } catch {
+        $err = _Sanitize-GbText $_.Exception.Message 50
+        $out = @($ModId, "Fehler beim Laden", $err, "", "0", "Fehler", "", "", "0", "", "", "")
+    }
+    [System.IO.File]::WriteAllText((Join-Path $cfg.SignalDir "gb_preview.txt"), (($out -join "`r`n") + "`r`n"), $utf8)
+    [System.IO.File]::WriteAllText((Join-Path $cfg.SignalDir "gb_ready.txt"), "preview", $utf8)
+}
+
+function Invoke-GbDownloadCommand {
+    param(
+        [Parameter(Mandatory)]$cfg,
+        [Parameter(Mandatory)][int]$ModId
+    )
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    $ok = "0"; $t1 = "Download fehlgeschlagen"; $t2 = ""; $t3 = ""
+    try {
+        $importerPs1 = Join-Path $cfg.GameDir "Import-Mod.ps1"
+        if (-not (Test-Path $importerPs1)) { $importerPs1 = Join-Path (Split-Path $cfg.GameDir) "Import-Mod.ps1" }
+        if (-not (Test-Path $importerPs1)) { throw "Import-Mod.ps1 nicht gefunden." }
+
+        $info = Get-GameBananaModInfo $ModId
+        if (-not $info -or -not $info.BestFile) { throw "Keine unterstuetzte Mod-Datei auf GameBanana." }
+
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $importerPs1 -Source "https://gamebanana.com/mods/$ModId" -GameDir $cfg.GameDir -Force *> $null
+        if ($LASTEXITCODE -eq 0) {
+            $mods = @(Get-InstalledMods $cfg)
+            Write-ModList $cfg $mods
+            Write-MpCompatList $cfg
+            $ok = "1"
+            $t1 = "Mod installiert!"
+            $t2 = _Sanitize-GbText $info.Name 46
+            $t3 = "Jetzt im Kapitel-Menue auswaehlbar."
+        } else {
+            $t2 = "Import-Mod konnte das Archiv nicht entpacken."
+            $t3 = "Evtl. manuell ueber Import-Mod.bat pruefen."
+        }
+    } catch {
+        $t2 = _Sanitize-GbText $_.Exception.Message 50
+        $t3 = "Bitte Verbindung oder Mod-Format pruefen."
+    }
+    $out = @($ok, $t1, $t2, $t3)
+    [System.IO.File]::WriteAllText((Join-Path $cfg.SignalDir "gb_dl_result.txt"), (($out -join "`r`n") + "`r`n"), $utf8)
+    [System.IO.File]::WriteAllText((Join-Path $cfg.SignalDir "gb_ready.txt"), "download", $utf8)
+}
+
 function Start-ModLoader {
     param(
         [Parameter(Mandatory)][string]$GameDir,
@@ -1503,6 +1922,7 @@ function Start-ModLoader {
     Invoke-AutoImportFolder $cfg
     Write-ModList $cfg (@(Get-InstalledMods $cfg))
     Write-ProfileList $cfg
+    Write-MpCompatList $cfg
     if ([string]::IsNullOrWhiteSpace($GameExe)) { return }
 
     # Before launching: self-update the selector and/or re-apply the menu if a
@@ -1641,6 +2061,37 @@ function Start-ModLoader {
                     } catch {
                         Set-ModToolsResult $cfg "Fehler beim Einrichten von LSS" $_.Exception.Message "Bitte Pfade pruefen."
                     }
+                } elseif ($tcmd -like 'check_mp_compat|*') {
+                    try {
+                        $mpParts = $tcmd.Split('|', 3)
+                        $mpCh = [int]$mpParts[1]
+                        $mpModName = $mpParts[2].Trim()
+                        $isCompat = Test-MpModCompatibility -cfg $cfg -Chapter $mpCh -ModName $mpModName
+                        if ($isCompat) {
+                            Set-ModToolsResult $cfg "Multiplayer: KOMPATIBEL!" "$mpModName (Kapitel $mpCh)" "Funktioniert mit Online-Koop (F9 im Spiel)."
+                        } else {
+                            Set-ModToolsResult $cfg "Multiplayer: INKOMPATIBEL" "$mpModName (Kapitel $mpCh)" "Konflikt mit Mod-Code; wird ohne MP gestartet."
+                        }
+                    } catch {
+                        Set-ModToolsResult $cfg "Fehler bei MP-Pruefung" $_.Exception.Message "Bitte erneut versuchen."
+                    }
+                }
+            }
+
+            # 4b. GameBanana In-Game Browser Commands (list / preview / download)
+            $gbCmd = Read-GbBrowserCmd $cfg
+            if ($gbCmd) {
+                $gbParts = $gbCmd.Split('|', 4)
+                $gbOp = $gbParts[0].Trim()
+                if ($gbOp -eq 'list') {
+                    $gbPage = if ($gbParts.Count -ge 2) { [int]$gbParts[1] } else { 1 }
+                    $gbSort = if ($gbParts.Count -ge 3) { $gbParts[2].Trim() } else { "top" }
+                    $gbQuery = if ($gbParts.Count -ge 4) { $gbParts[3].Trim() } else { "" }
+                    Invoke-GbListCommand -cfg $cfg -Page $gbPage -Sort $gbSort -Query $gbQuery
+                } elseif ($gbOp -eq 'preview' -and $gbParts.Count -ge 2) {
+                    Invoke-GbPreviewCommand -cfg $cfg -ModId ([int]$gbParts[1])
+                } elseif ($gbOp -eq 'download' -and $gbParts.Count -ge 2) {
+                    Invoke-GbDownloadCommand -cfg $cfg -ModId ([int]$gbParts[1])
                 }
             }
 
@@ -1696,4 +2147,4 @@ function Start-ModLoader {
     }
 }
 
-Export-ModuleMember -Function Get-ModLoaderConfig, Backup-FileIfNeeded, Get-InstalledMods, Write-ModList, Restore-Vanilla, Apply-Mod, Clear-Signals, Read-Request, Set-Ready, Start-ModLoader, Get-ChapterSaveFiles, Write-ProfileList, Get-ProfileDir, Swap-InProfile, Swap-OutProfile, New-Profile, Remove-Profile, Read-ProfileCmd, Set-ProfileReady, Read-ModToolsCmd, Set-ModToolsResult, Get-SelectorVersion, Compare-SemVer, Test-DataWinPatched, Get-SelectorSettings, Set-SelectorSettings, Get-LatestSelectorRelease, Get-UtmtCli, Invoke-DataWinRepatch, Invoke-SelectorSelfUpdate, Invoke-UpdateCheck, Get-ThesiOverlaySetting, Set-ThesiOverlaySetting, Apply-ThesiOverlay, Get-Fps60PatchSetting, Set-Fps60PatchSetting, Get-GermanPatchSetting, Set-GermanPatchSetting, Get-MenuLangSetting, Set-MenuLangSetting, Apply-ChapterVariant, Get-ModMetadata, Set-ModMetadata, Get-GameBananaModInfo, Get-ModUpdates, Update-DeltaruneMod, Invoke-AutoImportFolder, Get-FramerateModeSetting, Set-FramerateModeSetting, Get-LsfgFpsSetting, Set-LsfgFpsSetting, Get-LsfgModeSetting, Set-LsfgModeSetting, Get-LsfgFlowSetting, Set-LsfgFlowSetting, Find-LosslessScalingExe, Set-LosslessScalingProfile, Start-LosslessScalingIfEnabled, Stop-LosslessScalingIfStarted, Invoke-LosslessScalingFirstRunCheck
+Export-ModuleMember -Function Get-ModLoaderConfig, Backup-FileIfNeeded, Get-InstalledMods, Write-ModList, Restore-Vanilla, Apply-Mod, Clear-Signals, Read-Request, Set-Ready, Start-ModLoader, Get-ChapterSaveFiles, Write-ProfileList, Get-ProfileDir, Swap-InProfile, Swap-OutProfile, New-Profile, Remove-Profile, Read-ProfileCmd, Set-ProfileReady, Read-ModToolsCmd, Set-ModToolsResult, Get-SelectorVersion, Compare-SemVer, Test-DataWinPatched, Get-SelectorSettings, Set-SelectorSettings, Get-LatestSelectorRelease, Get-UtmtCli, Invoke-DataWinRepatch, Invoke-SelectorSelfUpdate, Invoke-UpdateCheck, Get-ThesiOverlaySetting, Set-ThesiOverlaySetting, Apply-ThesiOverlay, Get-Fps60PatchSetting, Set-Fps60PatchSetting, Get-GermanPatchSetting, Set-GermanPatchSetting, Get-MenuLangSetting, Set-MenuLangSetting, Apply-ChapterVariant, Get-ModMetadata, Set-ModMetadata, Get-GameBananaModInfo, Get-ModUpdates, Update-DeltaruneMod, Invoke-AutoImportFolder, Get-FramerateModeSetting, Set-FramerateModeSetting, Get-LsfgFpsSetting, Set-LsfgFpsSetting, Get-LsfgModeSetting, Set-LsfgModeSetting, Get-LsfgFlowSetting, Set-LsfgFlowSetting, Find-LosslessScalingExe, Set-LosslessScalingProfile, Start-LosslessScalingIfEnabled, Stop-LosslessScalingIfStarted, Invoke-LosslessScalingFirstRunCheck, Get-MultiplayerSetting, Set-MultiplayerSetting, Get-MultiplayerPatcher, Write-MpCompatList, Test-MpModCompatibility, Apply-MultiplayerPatch, Read-GbBrowserCmd, Invoke-GbListCommand, Invoke-GbPreviewCommand, Invoke-GbDownloadCommand
