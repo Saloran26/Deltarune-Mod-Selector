@@ -17,7 +17,8 @@ param(
     [int]$Chapter = 0,
     [switch]$CheckUpdates,
     [switch]$AutoImport,
-    [switch]$Force
+    [switch]$Force,
+    [switch]$Silent
 )
 
 # -----------------------------------------------------------------------------
@@ -219,7 +220,13 @@ function Execute-Import {
                     $selectedFile = $gbMeta.Files[0]
                 }
             } else {
-                $selectedFile = $gbMeta.Files[0]
+                $selectedFile = $gbMeta.Files | Where-Object { $_.FileName -match '(?i)\.(zip|rar|7z|xdelta)$' -and $_.FileName -notmatch '(?i)deltamod' } | Select-Object -First 1
+                if (-not $selectedFile) {
+                    $selectedFile = $gbMeta.Files | Where-Object { $_.FileName -match '(?i)\.(zip|rar|7z|xdelta)$' } | Select-Object -First 1
+                }
+                if (-not $selectedFile) {
+                    $selectedFile = $gbMeta.Files[0]
+                }
             }
         }
         
@@ -681,7 +688,7 @@ if ($AutoImport) {
 }
 
 if ($Source) {
-    $ok = Execute-Import -SourceInput $Source -NameOverride $ModName -TargetChapter $Chapter -Force:$Force
+    $ok = Execute-Import -SourceInput $Source -NameOverride $ModName -TargetChapter $Chapter -Force:$Force -Silent:$Silent
     if (-not $ok) { exit 1 }
     if (-not $Force -and [Environment]::UserInteractive) {
         Write-Host "`nDruecke eine beliebige Taste zum Schliessen..." -ForegroundColor Gray

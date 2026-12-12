@@ -1883,9 +1883,16 @@ function Invoke-GbDownloadCommand {
         if (-not (Test-Path $importerPs1)) { throw "Import-Mod.ps1 nicht gefunden." }
 
         $info = Get-GameBananaModInfo $ModId
-        if (-not $info -or -not $info.BestFile) { throw "Keine unterstuetzte Mod-Datei auf GameBanana." }
+        $bestFile = $null
+        if ($info -and $info.Files) {
+            $bestFile = $info.Files | Where-Object { $_.FileName -match '(?i)\.(zip|rar|7z|xdelta)$' -and $_.FileName -notmatch '(?i)deltamod' } | Select-Object -First 1
+            if (-not $bestFile) {
+                $bestFile = $info.Files | Where-Object { $_.FileName -match '(?i)\.(zip|rar|7z|xdelta)$' } | Select-Object -First 1
+            }
+        }
+        if (-not $info -or -not $bestFile) { throw "Keine unterstuetzte Mod-Datei auf GameBanana." }
 
-        & powershell -NoProfile -ExecutionPolicy Bypass -File $importerPs1 -Source "https://gamebanana.com/mods/$ModId" -GameDir $cfg.GameDir -Force *> $null
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $importerPs1 -Source "https://gamebanana.com/mods/$ModId" -GameDir $cfg.GameDir -Force -Silent *> $null
         if ($LASTEXITCODE -eq 0) {
             $mods = @(Get-InstalledMods $cfg)
             Write-ModList $cfg $mods
