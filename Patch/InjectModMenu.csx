@@ -3088,9 +3088,9 @@ if (mm_state != ""thesi_anim"")
     // Credit lines -- clear above the bottom frame.
     draw_set_color(c_gray);
     if (mm_thesi_unlocked)
-        draw_text(_cx, _gh * 0.905, ""Mod-Selector v1.5.0 by Saloran26 & KajaKay_  -  Thesi Edition"");
+        draw_text(_cx, _gh * 0.905, ""Mod-Selector v1.6.0 by Saloran26 & KajaKay_  -  Thesi Edition"");
     else
-        draw_text(_cx, _gh * 0.905, ""Mod-Selector v1.5.0 by Saloran26"");
+        draw_text(_cx, _gh * 0.905, ""Mod-Selector v1.6.0 by Saloran26"");
 }
 
 draw_set_halign(fa_left);
@@ -3122,7 +3122,7 @@ string GUARD_GML = @"if (variable_global_exists(""modmenu_open"") && global.modm
 // left (same left edge x+16, same color/alpha/font/scale already set above it).
 string VERSION_ANCHOR = "draw_text_transformed(x + 16, y + 40, _version_text, _scale, _scale, 0);";
 string VERSION_CREDIT = VERSION_ANCHOR + "\n"
-    + "draw_text_transformed(x + 16, y + 56, \"Mod-Selector v1.4.0\", _scale, _scale, 0);";
+    + "draw_text_transformed(x + 16, y + 56, \"Mod-Selector v1.6.0\", _scale, _scale, 0);";
 
 // ----------------------------------------------------------------------------
 //  1) Create obj_modmenu and wire its three events.

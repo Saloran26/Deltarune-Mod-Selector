@@ -1,6 +1,6 @@
 # Installed Mod-Selector version. The self-updater compares this against the
 # latest GitHub release tag. Bump it whenever the shipped files change.
-$script:SELECTOR_VERSION = '1.5.1'
+$script:SELECTOR_VERSION = '1.6.0'
 
 if (-not ([System.Management.Automation.PSTypeName]'WinHelper').Type) {
     $winHelperDef = @'
