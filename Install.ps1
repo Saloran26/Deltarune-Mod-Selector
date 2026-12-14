@@ -1,13 +1,96 @@
 <#
-  Install.ps1 -- Automatischer 1-Klick-Installer fuer den Deltarune Mod-Selector v1.6.0
+  Install.ps1 -- Wiederverwendbarer 1-Klick-Installer & Updater fuer den Deltarune Mod-Selector
+  Prueft automatisch auf die neueste Version auf GitHub und installiert/aktualisiert sie.
 #>
 [CmdletBinding()]
 param(
     [string]$GameDir,
-    [switch]$Silent
+    [switch]$Silent,
+    [switch]$SkipOnlineCheck
 )
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$repoOwner = 'Saloran26'
+$repoName  = 'Deltarune-Mod-Selector'
+
+function Compare-InstallerSemVer([string]$A, [string]$B) {
+    $pa = @(); foreach ($p in (($A -replace '^[vV]+', '').Trim() -split '[.\-+]')) { if ($p -match '^\d+$') { $pa += [int]$p } else { break } }
+    $pb = @(); foreach ($p in (($B -replace '^[vV]+', '').Trim() -split '[.\-+]')) { if ($p -match '^\d+$') { $pb += [int]$p } else { break } }
+    while ($pa.Count -lt 3) { $pa += 0 }
+    while ($pb.Count -lt 3) { $pb += 0 }
+    for ($i = 0; $i -lt 3; $i++) {
+        if ($pa[$i] -lt $pb[$i]) { return -1 }
+        if ($pa[$i] -gt $pb[$i]) { return 1 }
+    }
+    return 0
+}
+
+function Get-LocalInstallerVersion {
+    $vFile = Join-Path $here 'VERSION'
+    if (Test-Path -LiteralPath $vFile) {
+        try { return (Get-Content -LiteralPath $vFile -Raw).Trim() } catch {}
+    }
+    return '0.0.0'
+}
+
+Write-Host "=====================================================" -ForegroundColor Cyan
+Write-Host "  Deltarune Mod-Selector - Installer & Updater" -ForegroundColor Cyan
+Write-Host "=====================================================" -ForegroundColor Cyan
+
+# Online-Check: Immer auf die neueste GitHub-Release-Version pruefen
+$localVer = Get-LocalInstallerVersion
+$hasLocalFiles = (Test-Path -LiteralPath (Join-Path $here 'Loader\ModLoader\ModLoader.psm1'))
+if (-not $SkipOnlineCheck) {
+    Write-Host "`n[0/3] Suche auf GitHub nach der neuesten Version..." -ForegroundColor Yellow
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$repoOwner/$repoName/releases/latest" -Headers @{ 'User-Agent' = 'DeltaruneModSelector-Installer' } -TimeoutSec 10 -ErrorAction Stop
+        $remoteVer = ($rel.tag_name -replace '^[vV]+', '').Trim()
+        $zipAsset = @($rel.assets) | Where-Object { $_.name -like '*.zip' } | Select-Object -First 1
+        if ($remoteVer -and $zipAsset -and ((-not $hasLocalFiles) -or (Compare-InstallerSemVer $localVer $remoteVer) -lt 0)) {
+            Write-Host "  Neue Version gefunden: v$remoteVer (lokal: v$localVer). Lade herunter..." -ForegroundColor Green
+            $tmpUpdate = Join-Path $env:TEMP ("dr_inst_" + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $tmpUpdate -Force | Out-Null
+            try {
+                $zipFile = Join-Path $tmpUpdate 'release.zip'
+                $oldPref = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
+                Invoke-WebRequest -Uri $zipAsset.browser_download_url -OutFile $zipFile -TimeoutSec 120 -UseBasicParsing
+                $ProgressPreference = $oldPref
+                Add-Type -AssemblyName System.IO.Compression.FileSystem
+                [System.IO.Compression.ZipFile]::ExtractToDirectory($zipFile, $tmpUpdate)
+                $newRoot = Get-ChildItem -LiteralPath $tmpUpdate -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'Loader') } | Select-Object -First 1
+                if ($newRoot) {
+                    $newInstaller = Join-Path $newRoot.FullName 'Install.ps1'
+                    if (Test-Path -LiteralPath $newInstaller) {
+                        Write-Host "  Starte Installer v$remoteVer..." -ForegroundColor Cyan
+                        $fwdArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $newInstaller, '-SkipOnlineCheck')
+                        if ($GameDir) { $fwdArgs += @('-GameDir', $GameDir) }
+                        if ($Silent)  { $fwdArgs += '-Silent' }
+                        & powershell @fwdArgs
+                        $exitCode = $LASTEXITCODE
+                        Remove-Item -LiteralPath $tmpUpdate -Recurse -Force -ErrorAction SilentlyContinue
+                        exit $exitCode
+                    } else {
+                        # Aelteres Release ohne Install.ps1 -> Dateien aus dem geladenen Paket installieren
+                        $here = $newRoot.FullName
+                        $localVer = $remoteVer
+                    }
+                }
+            } catch {
+                Write-Host "  [Hinweis] Download der neuesten Version fehlgeschlagen ($($_.Exception.Message)). Nutze lokale Dateien." -ForegroundColor DarkYellow
+            }
+        } elseif ($remoteVer) {
+            Write-Host "  Du hast bereits die neueste Version (v$localVer)." -ForegroundColor Green
+        }
+    } catch {
+        Write-Host "  [Hinweis] Offline oder GitHub nicht erreichbar. Nutze lokale Dateien (v$localVer)." -ForegroundColor DarkYellow
+    }
+}
+
+if (-not (Test-Path -LiteralPath (Join-Path $here 'Loader\ModLoader\ModLoader.psm1'))) {
+    Write-Host "[FEHLER] Installationsdateien (Loader/) nicht gefunden und Download fehlgeschlagen." -ForegroundColor Red
+    exit 1
+}
 
 function Find-DeltaruneDir {
     $candidates = @(
@@ -37,10 +120,6 @@ function Find-DeltaruneDir {
     return $null
 }
 
-Write-Host "=====================================================" -ForegroundColor Cyan
-Write-Host "  Deltarune Mod-Selector v1.6.0 - Installer" -ForegroundColor Cyan
-Write-Host "=====================================================" -ForegroundColor Cyan
-
 if (-not $GameDir) {
     $GameDir = Find-DeltaruneDir
 }
@@ -62,7 +141,7 @@ if (Get-Process -Name "*ELTARUNE*" -ErrorAction SilentlyContinue) {
     exit 1
 }
 
-Write-Host "`nSpielordner gefunden: $GameDir" -ForegroundColor Green
+Write-Host "`nSpielordner gefunden: $GameDir (Version v$localVer)" -ForegroundColor Green
 
 # 1. Loader & Scripts kopieren
 Write-Host "[1/3] Installiere ModLoader & Importer..." -ForegroundColor Yellow
